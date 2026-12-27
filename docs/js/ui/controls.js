@@ -97,15 +97,18 @@ export function controls(app) {
 /** Text that is refreshed while something moves. compute() returns a string. */
 export function live(app, compute, properties = {}) {
   const element = h('span', properties);
-  const refresh = () => {
-    if (!element.isConnected && element.used) return false;       // its panel is gone; stop listening
+  const write = () => {
     const text = compute();
     if (element.textContent !== text) element.textContent = text;
-    if (element.isConnected) element.used = true;
-    return true;
   };
-  refresh();
-  app.live.add(refresh);
+  write();
+  app.live.add(() => {
+    // Not on the page, so nothing is computed: the scene may have changed from a surface to a curve. If its panel is gone, stop listening
+    if (!element.isConnected) return !element.used;
+    element.used = true;
+    write();
+    return true;
+  });
   return element;
 }
 

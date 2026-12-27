@@ -2,6 +2,8 @@
 
 What does "parallel" mean on a curved surface? This is a page to explore the differential geometry of surfaces and curves in the browser, called **Geometry Explorer**. The surface is given by a formula and does not move. Everything on it can be dragged.
 
+**Open the page: <https://sknepneklab.github.io/WebDG/>**
+
 ## What it does
 
 - **Colour** by Gaussian, mean and principal curvature.

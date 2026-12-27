@@ -241,9 +241,10 @@ export function panels(app) {
       }
     }
     for (const [, spec] of graphsFor(scene)) {
-      const graph = spec.make();
+      const graph = spec.make(), refresh = () => spec.fill(graph, app);
       panel.append(plain(spec.label, graph.element, ...[graphKey(spec), graphNote(spec)].filter(Boolean)));
-      app.shownGraphs.add({ element: graph.element, refresh: () => spec.fill(graph, app) });
+      app.shownGraphs.add({ element: graph.element, refresh });
+      refresh();                                              // at once, because the picture is not drawn again as long as nothing moves
     }
   }
 
