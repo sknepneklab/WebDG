@@ -1,6 +1,6 @@
 // What the colours mean, on the picture and in an exported one.
 
-import { isCurve } from '../scene.js';
+import { isCurve, isSplit } from '../scene.js';
 import { QUANTITIES, unpack } from '../view/colour.js';
 import { $, format, h } from './dom.js';
 
@@ -16,8 +16,9 @@ function arrows({ scene, viewer: { theme }, model }) {
   }
   if (p.basis) list.push([theme.basis, 'basis of the coordinates']);
   if (p.reciprocal) list.push([theme.basisPale, 'reciprocal basis']);
-  if (frame.show) list.push([theme.frame, { parallel: 'parallel frame', darboux: 'Darboux frame', coordinate: 'frame from the coordinates', principal: 'principal frame', frenet: 'Frenet–Serret frame' }[frame.kind]]);
-  if (frame.show && frame.axis && model.length > 0) list.push([theme.principal, 'axis of rotation']);
+  if (frame.show) list.push([theme.frame, { parallel: 'parallel frame', darboux: 'Darboux frame', coordinate: 'frame from the coordinates', turning: 'turning frame', principal: 'principal frame', frenet: 'Frenet–Serret frame' }[frame.kind]]);
+  if (isSplit(scene) && model.lift) list.push([theme.carried, 'horizontal: only carried'], [theme.principal, 'vertical: turned']);
+  else if (frame.show && frame.axis && model.length > 0) list.push([theme.principal, 'axis of rotation']);
   if (t.vector) list.push([theme.carried, 'vector carried along']);
   if (t.vector && t.space) list.push([theme.space, 'parallel in space']);
   if (t.rolled && model.length > 0) list.push([theme.carried, 'line rolled out']);

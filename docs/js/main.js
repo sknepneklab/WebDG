@@ -100,7 +100,7 @@ function overPicture(app) {
     updateLegends(app);
   };
   app.on('coloured', () => {
-    const { view, point, frame, transport, curve, system } = app.scene, key = [Object.values(system), Object.values(point).filter((x) => typeof x !== 'number'), frame.show, frame.kind, transport.vector, transport.space, transport.rolled, Object.values(curve), view.colour, view.map, view.background, app.viewer.dark].join('|');
+    const { view, point, frame, transport, curve, system } = app.scene, key = [Object.values(system), Object.values(point).filter((x) => typeof x !== 'number'), frame.show, frame.kind, frame.split, transport.vector, transport.space, transport.rolled, Object.values(curve), view.colour, view.map, view.background, app.viewer.dark].join('|');
     clearTimeout(later);
     if (key !== known || performance.now() - last > 200) legends();
     else later = setTimeout(legends, 200);

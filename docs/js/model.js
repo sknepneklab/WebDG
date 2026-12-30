@@ -3,12 +3,13 @@
 // make() is needed when the shape changes, trace() when the point or the line changes, and go() when only the place on
 // the line changes. Each one calls the next.
 
+import { Lift } from './math/bundle.js';
 import { Curve } from './math/curve.js';
 import { FIELDS, angleOf, circle, connect, coordinateLine, direction, geodesic, join, march, reach, stepFor, through, triangle } from './math/paths.js';
 import { Surface } from './math/surface.js';
 import { Path } from './math/transport.js';
 import { cross, dot, scale, turn } from './math/vec.js';
-import { LINES, definitionOf, isCurve } from './scene.js';
+import { LINES, definitionOf, isCurve, isSplit } from './scene.js';
 
 const RAD = Math.PI / 180;
 const SQUARES = 150;                                       // of the surface in the picture, along each coordinate
@@ -16,7 +17,7 @@ export const pairs = (list) => Array.from({ length: list.length / 2 }, (_, k) =>
 
 export class Model {
   constructor() {
-    this.surface = this.curve = this.path = this.here = this.mesh = null;
+    this.surface = this.curve = this.path = this.here = this.mesh = this.lift = null;
     this.problem = '';
     this.number = 0;                                       // goes up with every new shape
   }
@@ -24,13 +25,15 @@ export class Model {
   get size() { return (this.curve ?? this.surface).size; }
   get middle() { return (this.curve ?? this.surface).middle; }
   get length() { return (this.curve ?? this.path).length; }
+  /** How long the motion takes, as a length. A frame that turns on the spot needs time as well. */
+  get time() { return this.lift?.time ?? this.length; }
 
   /** Make the surface or the curve. If the formulas are wrong this throws, and everything stays as it was. */
   make(scene) {
     const definition = definitionOf(scene);
     if (isCurve(scene)) {
       this.curve = new Curve(definition);
-      this.surface = this.mesh = this.path = null;
+      this.surface = this.mesh = this.path = this.lift = null;
     } else {
       const surface = new Surface({ ...definition, flip: scene.system.flip }), mesh = surface.mesh(SQUARES, SQUARES);
       if (!mesh.positions.every(Number.isFinite)) throw new Error('The surface is not finite everywhere in this range.');
@@ -137,10 +140,23 @@ export class Model {
       this.here = this.curve.at(scene.path.position * this.curve.length);
       return;
     }
-    this.here = this.path.at(scene.path.position * this.path.length);
+    this.#raise(scene);
+    this.state = this.lift?.at(scene.path.position);
+    this.here = this.path.at(this.state?.s ?? scene.path.position * this.path.length);
     this.local = this.path.local(this.here);
     this.base = this.path.local(this.path.samples[0]);
   }
+
+  /** The path of the frame in the bundle of frames, if that is to be shown */
+  #raise(scene) {
+    const { kind, turn, steps } = scene.frame;
+    if (!isSplit(scene) || !(this.path.length > 0)) return (this.lift = null);
+    const key = [kind, kind === 'turning' && turn, steps].join();
+    if (this.lift?.path !== this.path || this.lift.key !== key) this.lift = Object.assign(new Lift(this.path, kind, { whole: turn * RAD, steps }), { key });
+  }
+
+  /** The position, from 0 to 1, at which a place on the line is reached */
+  positionOf(s) { return this.lift?.positionOf(s) ?? s / this.length; }
 
   /** Is the direction at the point something to choose? */
   static aims(scene) { return !isCurve(scene) && !!LINES[scene.path.kind].aims; }
@@ -148,14 +164,20 @@ export class Model {
   /** The vector that is carried along, at a place on the line */
   vector(scene, p = this.here) { return Path.carried(p, scene.transport.angle * RAD); }
 
-  frame(scene, p = this.here) { return this.path.frame(p, scene.frame.kind, scene.frame.angle * RAD); }
+  frame(scene, p = this.here) {
+    const { kind, angle, turn } = scene.frame;
+    return this.lift ? this.lift.frame(p, angle * RAD, p === this.here ? this.state.angle : undefined) : this.path.frame(p, kind, angle * RAD, turn * RAD);
+  }
+
+  /** The frame from the start, only carried along: the horizontal part of its motion */
+  carriedFrame(scene, p = this.here) { return this.lift.frame(p, scene.frame.angle * RAD, 0); }
 
   /** A frame of the curve in space: Frenet and Serret, or parallel */
   curveFrame(scene, kind, p = this.here) { return kind === 'frenet' ? Curve.frenet(p) : Curve.parallel(p, scene.curve.angle * RAD); }
 
   /** Places at equal distances along the part of the line that has been passed, without its end */
   places(scene, copies) {
-    const line = this.curve ?? this.path, end = scene.path.position * line.length, every = line.length / Math.max(1, copies);
+    const line = this.curve ?? this.path, end = this.here.s, every = line.length / Math.max(1, copies);
     if (!copies || !(line.length > 0)) return [];
     return Array.from({ length: Math.floor(end / every + 1e-6) + 1 }, (_, k) => k * every).filter((s) => s < end - 1e-6 * line.length).map((s) => line.at(s));
   }

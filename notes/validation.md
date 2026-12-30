@@ -13,6 +13,7 @@
 - **Gauss and Bonnet** for closed lines with and without corners, on several surfaces.
 - **Gaussian curvature** from the circumference of a small circle.
 - **Frames:** the rates of turning against the curvatures of the line, and the equations of Frenet and Serret.
+- **The bundle of frames:** *ω* against the geodesic curvature, against the spin connection from the Christoffel symbols, and against the change of **e**<sub>1</sub>. On closed lines, the way along the fibres and the holonomy add up to full turns.
 - **Closed curves:** the total curvature is at least 2π, and more than 4π for a knot. Twist and writhe add up to a whole number.
 
 ## In two ways

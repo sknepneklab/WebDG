@@ -242,5 +242,5 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--color-accent-s
 .matrices > span:nth-child(even) { justify-self: end; }
 .sketch.graph { height: 220px; }
 .graph-card .sketch.graph { height: 250px; }
-@media (max-width: 700px) { .graph-card .sketch.graph { height: 170px; } }
+@media (max-width: 700px) { .graph-card .sketch.graph { height: 170px; } .graph-card .graph__note { display: none; } }          /* the note is on the Analysis tab, too */
 .graph__note { margin: 4px 0 2px; color: var(--color-text-muted); font-size: 11px; line-height: 1.4; }

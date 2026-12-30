@@ -2,6 +2,7 @@
 //
 //   node tests/surfaces.mjs [group ...]
 
+import { Lift } from '../docs/js/math/bundle.js';
 import { compileMap, pretty, valueOf } from '../docs/js/math/formula.js';
 import { FIELDS, angleOf, circle, connect, coordinateLine, direction, geodesic, join, march, reach, through, triangle } from '../docs/js/math/paths.js';
 import { Surface } from '../docs/js/math/surface.js';
@@ -167,6 +168,53 @@ await runGroups({
     const f = path.motion(s, 'frenet');
     near(f.turning[1], 0, 2e-3, 'the frame of Frenet does not turn around N');
     near(f.turning[2] ** 2, rate.geodesic ** 2 + rate.normal ** 2, 5e-3, 'curvature in space from the two on the surface');
+  },
+
+  bundle() {
+    const T = surfaceOf('torus'), course = new Path(T, march(T, [0.4, 0.9], direction(T, [0.4, 0.9], 0.6), { length: 4, step: 0.01, field: FIELDS.course(T, 0.6) }).samples), kinds = ['parallel', 'darboux', 'turning', 'coordinate', 'principal'];
+    // the vertical part of the motion, ω, against numbers that are found without it
+    for (const k of [40, 150, 333]) {
+      const here = course.samples[k], p = T.at(...here.q), s = here.s, step = (i) => (course.samples[k + 1].q[i] - course.samples[k - 1].q[i]) / (course.samples[k + 1].s - course.samples[k - 1].s);
+      near(new Lift(course, 'darboux').rate(s), course.rates[k].geodesic, 5e-3, 'ω of the frame of Darboux is the geodesic curvature');
+      const area = Math.sqrt(p.g[0][0] * p.g[1][1] - p.g[0][1] ** 2), spin = T.sign * (area / p.g[0][0]) * (p.gamma[1][0][0] * step(0) + p.gamma[1][0][1] * step(1));
+      near(new Lift(course, 'coordinate').rate(s), spin, 5e-3, 'ω of the frame from the coordinates is the spin connection, from the Christoffel symbols');
+      near(new Lift(course, 'turning', { whole: 3 }).rate(s), 3 / course.length, 1e-9, 'ω of a frame that turns steadily');
+      near(new Lift(course, 'parallel').rate(s), 0, 0, 'ω of a frame that is carried along');
+      for (const kind of kinds) {
+        const lift = new Lift(course, kind, { whole: 3 }), h = 1e-3, [a, b] = [s - h, s + h].map((x) => lift.frame(course.at(x), 0.4)[0]), e = lift.frame(course.at(s), 0.4);
+        near(dot(e[1], scale(sub(b, a), 1 / (2 * h))), lift.rate(s), 1e-2, `${kind}: ω is e2 · de1/ds`);
+      }
+    }
+    for (const kind of kinds) {
+      const lift = new Lift(course, kind, { whole: 3 });
+      for (const s of [0, 0.7, 2.345, course.length]) { const p = course.at(s), a = lift.frame(p, 0.3)[0], b = course.frame(p, kind, 0.3, 3)[0];  near(kind === 'principal' ? abs(dot(a, b)) : dot(a, b), 1, 1e-6, `${kind}: the same frame as without the bundle`); }
+    }
+    // closed lines: what a frame that comes back has gone along the fibres makes up for the holonomy
+    const S = surfaceOf('sphere'), closed = [['circle of latitude', new Path(S, coordinateLine(S, [0.8, 0.3], 1, TURN)), ['darboux', 'coordinate']], ['circle', new Path(T, circle(T, [1, 1], 0.4).samples), ['darboux', 'coordinate', 'principal']], ['triangle', new Path(T, triangle(T, [[0.2, 0.3], [1.1, 0.8], [0.5, 1.6]]).samples), ['darboux', 'coordinate']]];
+    for (const [name, path, list] of closed) for (const kind of list) for (const steps of [0, 7]) near(principal(new Lift(path, kind, { steps }).total + path.holonomy), 0, 1e-3, `${name}, ${kind}: back in the first fibre at the first frame`);
+    near(new Lift(closed[0][1], 'darboux').total, TURN * cos(0.8), 1e-4, 'the way along the fibres on a circle of latitude');
+    // on the sides of a triangle of geodesics the Darboux frame moves horizontally, and at its corners vertically
+    const lift = new Lift(closed[2][1], 'darboux'), corners = lift.pieces.filter((x) => x.part === 'vertical'), sides = lift.pieces.filter((x) => x.part === 'both');
+    ok(corners.length === 3 && sides.length === 3, 'three sides and three corners');
+    for (const x of sides) near(x.angle[1] - x.angle[0], 0, 1e-4, 'a side is horizontal');
+    near(corners.reduce((sum, x) => sum + x.angle[1] - x.angle[0], 0), closed[2][1].turning.corners, 1e-6, 'the corners are all of the vertical motion');
+    // the order in time
+    for (const [name, path] of closed) for (const steps of [0, 1, 5]) {
+      const l = new Lift(path, 'darboux', { steps });
+      let last = l.at(0), jump = 0, back = 0;
+      near(last.s + abs(last.angle), 0, 1e-9, `${name}: starts at the start`);
+      for (let k = 1; k <= 4000; k++) {
+        const next = l.at(k / 4000);
+        jump = Math.max(jump, abs(next.angle - last.angle));
+        back = Math.min(back, next.s - last.s);
+        if (steps) ok((next.s - last.s) * (next.angle - last.angle) === 0 || next.piece !== last.piece, `${name}: one after the other`);
+        last = next;
+      }
+      ok(jump < 0.05 && back === 0, `${name}, ${steps} steps: no jumps (${jump}), and never back (${back})`);
+      near(last.s, path.length, 1e-9, `${name}: ends at the end`);
+      near(last.angle, l.total, 1e-9, `${name}: with all turns`);
+      for (const s of [0.1, 0.5, 0.77].map((f) => f * path.length)) near(l.at(l.positionOf(s)).s, s, 1e-9, `${name}: the position of a place`);
+    }
   },
 
   circles() {

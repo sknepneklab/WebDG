@@ -80,19 +80,45 @@ export class Picture {
     if (point.paraboloid) this.#paraboloid(p);
     this.#circles(p);
 
-    if (frame.show) {
+    if (model.lift) this.#bundle(p);
+    else if (frame.show) {
       const e = model.frame(this.scene), space = frame.kind === 'frenet', names = space ? [['T'], ['N'], ['B']] : [['e', '1'], ['e', '2'], ['n']];
       for (const q of model.places(this.scene, frame.copies)) (model.frame(this.scene, q) ?? []).slice(0, space ? 3 : 2).forEach((x) => this.solid.arrow(q.r, scale(x, 0.5 * this.unit), 0.6 * this.thick, theme.framePale, 8));
       if (e) {
         const shown = space || !point.normal ? 3 : 2;           // the third axis is the normal, which may be there already
         e.slice(0, shown).forEach((x, i) => this.#arrow(p.r, scale(x, 0.85 * this.unit), theme.frame, names[i]));
-        if (['parallel', 'darboux', 'coordinate'].includes(frame.kind)) this.handle('frame', along(p.r, e[0], 0.85 * this.unit), 'Turn the frame', p.r);
-        const motion = frame.axis && line.length > 0 && line.motion(here.s, frame.kind, frame.angle * RAD);
+        if (['parallel', 'darboux', 'turning', 'coordinate'].includes(frame.kind)) this.handle('frame', along(p.r, e[0], 0.85 * this.unit), 'Turn the frame', p.r);
+        const motion = frame.axis && line.length > 0 && line.motion(here.s, frame.kind, frame.angle * RAD, frame.turn * RAD);
         if (motion) this.#arrow(p.r, scale(motion.axis, 0.45 * this.unit * model.size), theme.principal, ['Ω']);
       }
     }
     if (transport.vector) this.#carried(here, line);
     if (transport.rolled && line.length > 0) this.#rolled(here, line);
+  }
+
+  /** A frame that moves along the line, and next to it the first frame, only carried along. The angle between the two is what the
+   *  frame has gone along the fibres. The fibre is drawn as the circle of all directions that e1 can have at this point. */
+  #bundle({ r, n }) {
+    const { model, scene, theme } = this, { frame } = scene, { angle } = model.state, long = 0.85 * this.unit, at = along(r, n, 0.004 * model.size);
+    const e = model.frame(scene), h = model.carriedFrame(scene);
+    for (const q of model.places(scene, frame.copies && (frame.steps || frame.copies))) {
+      const carried = model.carriedFrame(scene, q);
+      this.lines.add(arc(along(q.r, q.n, 0.004 * model.size), 0.5 * this.unit, carried[0], carried[1], 2 * Math.PI, 40), fade(theme.principal, 0.55), 1);
+      this.solid.arrow(q.r, scale(carried[0], 0.5 * this.unit), 0.6 * this.thick, theme.carriedPale, 8);
+      model.frame(scene, q).slice(0, 2).forEach((x) => this.solid.arrow(q.r, scale(x, 0.5 * this.unit), 0.75 * this.thick, theme.framePale, 8));
+    }
+    this.lines.add(arc(at, long, h[0], h[1]), theme.principal, 1.6);
+    if (abs(angle) > 0.03) {
+      const n1 = 2 + Math.ceil(abs(angle) / 0.06), ring = (k) => { const a = (k / n1) * angle;  return { a, out: turn(h[0], n, a), far: (0.42 + (0.05 * abs(a)) / Math.PI) * long }; };      // more than one turn makes a spiral
+      const points = Array.from({ length: n1 + 1 }, (_, k) => ring(k)), full = points.filter((p) => abs(p.a) <= 2 * Math.PI + 1e-9);
+      this.glass.band(full.map((p) => along(at, p.out, 0.12 * long)), full.map((p) => along(at, p.out, p.far)), fade(theme.principal, 0.4));
+      this.lines.add(points.map((p) => along(at, p.out, p.far)), theme.principal, 2.6);
+      const middle = ring(n1 / 2);
+      if (abs(angle) > 0.15) this.word(along(at, middle.out, middle.far + 0.22 * this.unit), [`${(angle / RAD).toFixed(0).replace('-', '−')}°`], { upright: true });
+    }
+    h.slice(0, 2).forEach((x, i) => this.#arrow(r, scale(x, long), theme.carried, !i && abs(angle) > 0.3 && ['e', '1', '∥'], 0.7 * this.thick));
+    e.slice(0, 2).forEach((x, i) => this.#arrow(r, scale(x, long), theme.frame, ['e', '12'[i]]));
+    if (frame.kind !== 'principal') this.handle('frame', along(r, e[0], long), 'Turn the frame', r);
   }
 
   /** The line, thicker where it has been passed, and what belongs to it */

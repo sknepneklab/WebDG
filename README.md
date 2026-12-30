@@ -13,6 +13,7 @@ What does "parallel" mean on a curved surface? This is a page to explore the dif
 - **Lines:** geodesics from a point and a direction, the shortest line between two points, triangles, geodesic circles, coordinate lines, lines of curvature, asymptotic lines, plane cuts, and lines drawn by hand.
 - **Parallel transport** of a vector along any of these, with the arrows left behind. For a closed line, the angle by which the vector has turned is compared with the Gaussian curvature inside.
 - **Frames (zweibeins):** along the coordinates, principal, parallel, Darboux or Frenet, together with the basis of the coordinates. The page shows how a frame moves and turns along a line, and the axis around which it turns.
+- **The bundle of frames:** the motion of a zweibein along a line, split into its horizontal part (from fibre to fibre, by parallel transport) and its vertical part (along the fibre, a rotation).
 - **Numbers:** metric, second fundamental form, shape operator, zweibein, Christoffel symbols, and totals over the surface.
 - **Curves in space:** the frame of Frenet and Serret, the parallel frame of Bishop, ribbons, curvature, torsion, twist and writhe.
 - **Your own** surface or curve: type a formula. A curve can also be made from its curvature and torsion.
@@ -32,6 +33,7 @@ There are 19 surfaces and 9 curves to choose from, besides your own.
 | Foucault's pendulum | One day in Dundee |
 | Triangles and their angles | More or less than 180° |
 | Frames that move along a line | Moving and turning |
+| The bundle of frames | Horizontal and vertical motion of a zweibein |
 | The Gauss map | Normals on a sphere |
 | Bending without stretching | From a catenoid to a helicoid |
 | Geodesic circles | Too short, or too long |

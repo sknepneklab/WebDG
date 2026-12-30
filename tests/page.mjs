@@ -103,6 +103,20 @@ runGroups({
     near(m.closing.inside.area, 2 * PI * (1 - sin(56.46 * DEGREE)), 1e-3, 'the area of the cap');
     near(m.path.samples[0].heading - m.path.samples.at(-1).heading, -300 * DEGREE, 0.002, 'as seen from the line, it turns clockwise');
     near(turned(after('foucault', 'At the equator')), 0, 0.01, 'nothing turns at the equator');
+    // the bundle of frames
+    for (const label of ['After one round', 'Both at once', 'One after the other', 'From the coordinates']) {
+      m = after('bundle', label);
+      near(m.lift.total / DEGREE, 240, 0.02, `${label}: 240° along the fibres`);
+      near(turned(m), 120, 0.02, 'and a holonomy of 120°');
+      near(inside(m), 120, 0.02, 'which is the curvature inside');
+    }
+    ok(m.lift.angles.every((a, k) => abs(a - m.lift.section[k] + m.lift.section[0]) < 1e-4), 'the Darboux frame is level if angles are measured from the coordinates');
+    near(after('bundle', 'Only horizontal').lift.total, 0, 0, 'a frame that is carried along stays level');
+    near(after('bundle', 'Turning steadily').lift.total / DEGREE, 720, 1e-9, 'two turns');
+    near(after('bundle', 'On the equator').lift.total, 0, 1e-4, 'the equator is a geodesic');
+    m = after('bundle', 'Around a triangle');
+    ok(m.lift.pieces.filter((x) => x.part === 'vertical').length === 3, 'a triangle has three corners');
+    near(m.lift.pieces.filter((x) => x.part === 'both').reduce((far, x) => Math.max(far, abs(x.angle[1] - x.angle[0])), 0), 0, 1e-4, 'and its sides are horizontal');
     // triangles
     const sum = (x) => 180 - (x.closing.turning.corners / DEGREE - 360);
     for (const [label, sign] of [['Outside', 1], ['Inside', -1], ['Sphere', 1], ['Pseudosphere', -1], ['Bent sheet', 0]]) {

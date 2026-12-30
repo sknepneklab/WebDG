@@ -6,7 +6,7 @@ import { pretty } from '../math/formula.js';
 import { SURFACES } from '../math/surfaces.js';
 import { dot } from '../math/vec.js';
 import { REFERENCES } from '../references.js';
-import { COLOURS, FRAMES, LINES, definitionOf, entryOf, isCurve, parametersOf } from '../scene.js';
+import { COLOURS, FRAMES, LINES, definitionOf, entryOf, isCurve, isSplit, parametersOf } from '../scene.js';
 import { QUANTITIES } from '../view/colour.js';
 import { controls, metrics } from './controls.js';
 import { download, format, h } from './dom.js';
@@ -64,7 +64,7 @@ export function panels(app) {
 
   // ----------------------------------------------------------------- Point
   const moving = () => section('Along the line',
-    slider('path', 'position', 'Place, as a part of the length', { min: 0, max: 1, step: 0.001 }),
+    slider('path', 'position', 'Place, from the start to the end', { min: 0, max: 1, step: 0.001 }),
     slider('path', 'speed', 'Speed', { min: 0.1, max: 5, log: true, hint: 'Run at the top of the page moves the point along the line.' }),
     checkbox('path', 'repeat', 'Start again at the end'));
   const lookAt = () => rows(button('Look at the point', () => app.viewer.lookAt(), { title: 'From above its normal (L)' }));
@@ -152,18 +152,34 @@ export function panels(app) {
         section('Traces', copies, select('curve', 'ribbon', 'Ribbon', [['none', 'None'], ['frenet', 'From the curve to N'], ['parallel', 'From the curve to e₁']])),
         plain('How the Frenet–Serret frame moves', metrics(app, [['It goes along <b>T</b> by', () => 1], ['It turns around <b>T</b> by <i>τ</i>', now((m) => m.here.tau)], ['Around <b>N</b> by', () => 0], ['Around <b>B</b> by <i>κ</i>', now((m) => m.here.kappa)]]), help('Per unit of length, angles in radians.')));
     }
-    const motion = () => { const { model } = app;  return f.show && model.length > 0 ? model.path.motion(model.here.s, f.kind, f.angle * RAD) : null; };
-    const part = (which, k) => () => motion()?.[which][k] ?? NaN, axes = f.kind === 'frenet' ? ['T', 'N', 'B'] : ['e</b><sub>1</sub><b>', 'e</b><sub>2</sub><b>', 'n'];
-    const reading = { parallel: 'It does not turn around the normal: that is what parallel means here. It still tips over with the surface.', darboux: 'Around <b>n</b> it turns by the geodesic curvature <i>κ</i><sub>g</sub>, around <b>e</b><sub>2</sub> by the normal curvature <i>κ</i><sub>n</sub>, and around <b>e</b><sub>1</sub> by −<i>τ</i><sub>g</sub>, the geodesic torsion.', coordinate: 'How it turns around <b>n</b> is the spin connection of these coordinates, along this line.', principal: 'It turns around <b>n</b> as the principal directions do.', frenet: 'Around <b>B</b> it turns by the curvature of the line, and around <b>T</b> by its torsion.' }[f.kind];
+    const motion = () => { const { model } = app;  return f.show && model.length > 0 ? model.path.motion(model.here.s, f.kind, f.angle * RAD, f.turn * RAD) : null; };
+    const split = isSplit(app.scene), part = (which, k) => () => motion()?.[which][k] ?? NaN, axes = f.kind === 'frenet' ? ['T', 'N', 'B'] : ['e</b><sub>1</sub><b>', 'e</b><sub>2</sub><b>', 'n'];
+    const reading = { parallel: 'It does not turn around the normal: that is what parallel means here. It still tips over with the surface.', darboux: 'Around <b>n</b> it turns by the geodesic curvature <i>κ</i><sub>g</sub>, around <b>e</b><sub>2</sub> by the normal curvature <i>κ</i><sub>n</sub>, and around <b>e</b><sub>1</sub> by −<i>τ</i><sub>g</sub>, the geodesic torsion.', turning: 'Around <b>n</b> it always turns at the same rate.', coordinate: 'How it turns around <b>n</b> is the spin connection of these coordinates, along this line.', principal: 'It turns around <b>n</b> as the principal directions do.', frenet: 'Around <b>B</b> it turns by the curvature of the line, and around <b>T</b> by its torsion.' }[f.kind];
     return panel.append(...[
       section('Frame, or zweibein',
         checkbox('frame', 'show', 'Show the frame'),
         select('frame', 'kind', 'Kind', Object.entries(FRAMES).map(([key, { label }]) => [key, label])),
         help(FRAMES[f.kind].text),
-        ['parallel', 'darboux', 'coordinate'].includes(f.kind) && slider('frame', 'angle', 'Turned by, in degrees', { min: -180, max: 180, step: 1 }),
+        f.kind === 'turning' && slider('frame', 'turn', 'Turn from start to end, in degrees', { min: -720, max: 720, step: 5 }),
+        ['parallel', 'darboux', 'turning', 'coordinate'].includes(f.kind) && slider('frame', 'angle', 'Turned by, in degrees', { min: -180, max: 180, step: 1 }),
         slider('frame', 'copies', 'Frames left behind', { min: 0, max: 60, step: 1 }),
-        checkbox('frame', 'axis', 'Axis around which it turns')),
-      f.show && plain('How it moves along the line',
+        !split && checkbox('frame', 'axis', 'Axis around which it turns')),
+      f.show && f.kind !== 'frenet' && app.scene.path.kind !== 'none' && section('Horizontal and vertical motion',
+        checkbox('frame', 'split', 'Split the motion in the bundle of frames'),
+        help('All frames at one point are a <b>fibre</b>. <b>Vertical</b> means along the fibre: the frame turns, and the point stays. <b>Horizontal</b> means from fibre to fibre, by parallel transport. This has nothing to do with up and down in space.'),
+        split && [
+          slider('frame', 'steps', 'One after the other, in so many steps', { min: 0, max: 24, step: 1, hint: 'With 0, both happen at the same time.' }),
+          select('frame', 'from', 'Angles in the graph are measured from', [['parallel', 'a frame that is carried along'], ['coordinate', 'the frame of the coordinates']])]),
+      split && plain('The two parts of the motion', metrics(app, [
+        ['Horizontal, <i>θ</i><sup>1</sup> = <b>T</b> · <b>e</b><sub>1</sub>', now((m) => (m.lift ? dot(m.here.T, m.lift.frame(m.here, f.angle * RAD)[0]) : NaN))],
+        ['Horizontal, <i>θ</i><sup>2</sup> = <b>T</b> · <b>e</b><sub>2</sub>', now((m) => (m.lift ? dot(m.here.T, m.lift.frame(m.here, f.angle * RAD)[1]) : NaN))],
+        ['Vertical, <i>ω</i>', now((m) => m.lift?.rate(m.here.s) ?? NaN)],
+        ['Along the fibres so far', now((m) => degrees(m.state?.angle))],
+        ['On the whole line', now((m) => degrees(m.lift?.total))],
+        ['Holonomy', now((m) => (m.closing && !m.closing.reversed ? degrees(m.closing.angle) : m.closing ? 'upside down' : 'not closed'))],
+        ['From the first frame to the last', now((m) => (m.closing && !m.closing.reversed && m.lift ? degrees(m.lift.total + m.closing.angle) : '—'))],
+      ]), help('The first three are per unit of length, with angles in radians. The velocity of the frame in the bundle is <i>θ</i><sup>1</sup><i>H</i><sub>1</sub> + <i>θ</i><sup>2</sup><i>H</i><sub>2</sub> + <i>ωV</i>, where <i>H</i><sub>a</sub> carries the frame along its own axis <b>e</b><sub>a</sub>, and <i>V</i> turns it. The connection form is <i>ω</i> = <b>e</b><sub>2</sub> · D<b>e</b><sub>1</sub>/d<i>s</i>. The holonomy is known up to full turns.')),
+      f.show && !split && plain('How it moves along the line',
         app.scene.path.kind === 'none' ? help('Choose a line on the tab above.') : metrics(app, [
           ...axes.map((name, k) => [`Goes along <b>${name}</b> by`, part('going', k)]), ...axes.map((name, k) => [`Turns around <b>${name}</b> by`, part('turning', k)])]),
         help(`Per unit of length, angles in radians, and along its own axes. ${reading}`)),

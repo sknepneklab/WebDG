@@ -3,10 +3,10 @@
 import { mix, nearest, principal } from '../math/vec.js';
 import { Surface } from '../math/surface.js';
 import { angleOf } from '../math/paths.js';
-import { isCurve } from '../scene.js';
+import { isCurve, isSplit } from '../scene.js';
 import { h } from './dom.js';
 import { LineGraph } from './graph.js';
-import { FlatSketch, SphereSketch } from './sketches.js';
+import { BundleSketch, FlatSketch, SphereSketch } from './sketches.js';
 
 const DEGREE = Math.PI / 180;
 
@@ -84,6 +84,26 @@ export const GRAPHS = {
       }
       const { known } = graph;
       graph.set([{ ...known, label: 'C / 2πr', tone: 0 }, { x: known.x, y: known.x.map((r) => 1 - (K * r * r) / 6), label: '1 − K r²/6', tone: 1, dashed: true }], { least: 0.01 });
+    },
+  },
+  bundle: {
+    label: 'The bundle of frames over the line', on: 'surface', line: true, when: isSplit,
+    note: 'Each upright line is a <b>fibre</b>: all frames at one point of the line. It is a circle, cut open: 360° further up is the same frame. The faint orange lines are <b>horizontal</b>: along them, a frame is only carried. The green line is the way of the frame. If the line is closed, a ring at its end marks the first frame.',
+    make: () => new BundleSketch('The motion of the frame in the bundle of frames', 'There is no line'),
+    fill: (graph, { model, scene }) => {
+      const { lift, path, state } = model, { frame, path: { position } } = scene;
+      if (!lift) return graph.set(null);
+      // Heights in the picture are the angle of e1, either from the first tangent, carried along, or from the frame of the coordinates.
+      const section = (s) => (frame.from === 'coordinate' ? lift.sectionAt(s) : 0), first = lift.start + frame.angle * DEGREE - section(0), base = nearest(first, 0) + section(0);
+      const height = ([s, turned]) => [s, (base + turned - section(s)) / DEGREE], c = model.closing, { s, angle, part, piece } = state;
+      const p = path.samples, every = Math.ceil(p.length / 300), way = p.map((q, k) => [q.s, lift.angles[k]]).filter((_, k) => k % every === 0 || p[k].corner || p[k + 1]?.corner || k === p.length - 1);
+      const ahead = part === 'horizontal' ? piece.s[1] : Math.min(path.length, s + 0.16 * path.length), corner = [ahead, angle];
+      graph.set({
+        length: path.length, here: height([s, angle]), way: [...way, [path.length, lift.total]].map(height), trail: lift.trail(position).map(height), carried: way.map((x) => height([x[0], 0])), passed: s,
+        horizontal: part === 'vertical' ? null : [[s, angle], corner].map(height),
+        vertical: { both: [corner, [ahead, angle + lift.rate(s) * (ahead - s)]], vertical: [[s, angle], [s, piece.angle[1]]], horizontal: null }[part]?.map(height),
+        back: c && !c.reversed ? height([path.length, -c.angle])[1] : null,
+      });
     },
   },
   frenet: {

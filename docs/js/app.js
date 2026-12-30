@@ -7,9 +7,9 @@
 import { EXAMPLES } from '../examples/index.js';
 import { curveTable, objFile, pathTable, script, tubeOf } from './export.js';
 import { carry } from './math/paths.js';
-import { distance, dot, flatten, norm, sub, unit } from './math/vec.js';
+import { distance, dot, flatten, norm, principal, sub, unit } from './math/vec.js';
 import { Model } from './model.js';
-import { COLOURS, FORMAT, LINES, VERSION, clone, defaultScene, entryOf, isCurve, readScene, usualShape } from './scene.js';
+import { COLOURS, FORMAT, LINES, VERSION, clone, defaultScene, entryOf, isCurve, isSplit, readScene, usualShape } from './scene.js';
 import { $, download, format, h } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { drawLegends } from './ui/legend.js';
@@ -113,7 +113,7 @@ export class App {
   tick(now) {
     if (!this.running) return;
     if (this.last) this.fps = this.fps > 0 ? 0.95 * this.fps + 50 / Math.max(1, now - this.last) : 1000 / Math.max(1, now - this.last);
-    const { path } = this.scene, passed = Math.min(0.1, (now - (this.last ?? now)) / 1000), next = path.position + (passed * path.speed * 0.8 * this.model.size) / this.length;
+    const { path } = this.scene, passed = Math.min(0.1, (now - (this.last ?? now)) / 1000), next = path.position + (passed * path.speed * 0.8 * this.model.size) / this.model.time;
     this.last = now;
     if (next < 1) return this.goTo(next);
     if (path.repeat) return this.goTo(next % 1);
@@ -128,6 +128,10 @@ export class App {
     const { model, scene } = this, c = model.closing, degrees = (x) => `${format(x / RAD, 4)}°`;
     if (!c || !(scene.transport.vector || scene.frame.show)) return '';
     if (c.reversed) return 'The line is closed, but the normal has come back upside down. This surface has only one side.';
+    if (model.lift) {
+      const along = model.lift.total, sum = along + c.angle, same = Math.abs(principal(sum)) < 0.5 * RAD;
+      return `The frame is back in its first fibre. The vertical motion adds up to ${degrees(along)}. The horizontal motion alone would come back turned by ${degrees(c.angle)}, the holonomy. Together this is ${degrees(sum)}${same ? ', so it is the first frame again' : ''}.`;
+    }
     const turned = `The vector is back, and it has turned by ${degrees(c.angle)}.`;
     if (!c.inside) return turned;
     const whole = c.inside.curvature, turns = Math.round((whole - c.angle) / (2 * Math.PI));
@@ -172,8 +176,21 @@ export class App {
     else if (group === 'path' && !['speed', 'repeat'].includes(key)) {
       if (key === 'kind') this.#useLine(value);
       this.trace();
-    } else this.viewer[key === 'thickness' ? 'repaint' : 'refresh']();
+    } else if (group === 'frame') this.#useFrame(key);
+    else this.viewer[key === 'thickness' ? 'repaint' : 'refresh']();
     if (typeof value !== 'number') this.sidebar.renderPanel();
+  }
+
+  /** The frame moves in another way. Its place on the line stays, also if it now takes another time to get there. */
+  #useFrame(key) {
+    const { model, scene } = this, { s } = model.here;
+    model.go(scene);
+    if (['kind', 'show', 'split', 'steps', 'turn'].includes(key) && this.length > 0) this.goTo(Math.min(1, model.positionOf(s)));
+    if (key === 'split') {                                    // the graph belongs to it
+      scene.view.graph = isSplit(scene) ? 'bundle' : 'none';
+      this.emit('graph');
+    }
+    this.viewer.refresh();
   }
 
   /** Another surface or curve: its own parameters and a good first point */
@@ -355,7 +372,7 @@ export class App {
   #along(p) {
     const { model, scene, viewer } = this;
     if (model.curve) return viewer.look(p.sx, p.sy, true).s / model.length;
-    const now = scene.path.position * model.length;
+    const now = model.here.s;
     let best = Infinity, s = now;
     for (const q of model.path.samples) {
       const [x, y, , size] = viewer.camera.toScreen(...q.r), far = Math.hypot(p.sx - x, p.sy - y) + 0.25 * viewer.camera.scale * Math.max(0, Math.abs(q.s - now) - 0.15 * model.size);
@@ -364,7 +381,7 @@ export class App {
         s = q.s;
       }
     }
-    return s / model.length;
+    return Math.min(1, model.positionOf(s));
   }
 
   /** Move the point, the second point or a corner. The direction comes along by parallel transport. */

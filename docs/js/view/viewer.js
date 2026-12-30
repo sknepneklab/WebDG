@@ -274,7 +274,7 @@ export class Viewer {
         ink.fillText(text, at + dx, y + dy);
       };
       if (below) put(below, small, w + 0.5, 6);
-      if (above) put(above, small, w + 0.5, -7);
+      if (above) put(above, above === '∥' ? this.font(13) : small, w + 1, -7);
       put(letter, big, 0, 0);
     }
     ink.restore();

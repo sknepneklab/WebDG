@@ -92,11 +92,13 @@ export class Path {
   /** A vector that starts at an angle from the line and is carried along, at a place from at() */
   static carried(p, angle) { return turn(p.P, p.n, angle); }
 
-  /** A frame of three unit vectors at a place from at(). kind: see FRAMES. angle: turns it around the normal */
-  frame(p, kind, angle = 0) {
+  /** A frame of three unit vectors at a place from at(). kind: see FRAMES. angle: turns it around the normal.
+   *  whole: by how much a frame of the kind 'turning' turns along the line */
+  frame(p, kind, angle = 0, whole = 0) {
     const { n } = p, twist = (e) => { const e1 = angle ? turn(e, n, angle) : e;  return [e1, cross(n, e1), n]; };
     if (kind === 'parallel') return twist(p.P);
     if (kind === 'darboux') return twist(p.T);
+    if (kind === 'turning') return twist(turn(p.P, n, this.length > 0 ? (whole * p.s) / this.length : 0));
     const at = this.local(p);
     if (kind === 'coordinate') return twist(at.e1);
     if (kind === 'principal') return twist(at.d1);
@@ -112,10 +114,10 @@ export class Path {
   }
 
   /** How a frame moves per length: how fast it goes along its own axes, and how fast it turns around each of them */
-  motion(s, kind, angle = 0) {
+  motion(s, kind, angle = 0, whole = 0) {
     const h = min(this.surface.size / 400, this.length / 8), here = this.at(s);
     const beyond = (x) => this.samples.some((p) => p.corner && (p.s - s) * (p.s - x) < 0) || x < 0 || x > this.length;
-    const a = beyond(s - h) ? s : s - h, b = beyond(s + h) ? s : s + h, [f, before, after] = [here, this.at(a), this.at(b)].map((p) => this.frame(p, kind, angle));
+    const a = beyond(s - h) ? s : s - h, b = beyond(s + h) ? s : s + h, [f, before, after] = [here, this.at(a), this.at(b)].map((p) => this.frame(p, kind, angle, whole));
     if (!f || !before || !after || !(b > a)) return null;
     if (kind === 'principal') for (const g of [before, after]) if (dot(g[0], f[0]) < 0) for (const i of [0, 1]) g[i] = scale(g[i], -1);
     const rate = f.map((_, i) => scale(sub(after[i], before[i]), 1 / (b - a))), w = (i, j) => (dot(rate[i], f[j]) - dot(rate[j], f[i])) / 2;       // de_i/ds · e_j

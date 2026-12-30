@@ -26,6 +26,18 @@ For a closed line, the angle between the vector at the start and at the end is t
 
 Between neighbouring points of a line, the rotation of a frame gives its rate of turning, in its own axes. For the frame of Darboux these are the geodesic curvature (around **n**), the normal curvature (around **e**<sub>2</sub>), and minus the geodesic torsion (around **e**<sub>1</sub>).
 
+## The bundle of frames
+
+All zweibeins at one point differ by an angle only, so they make up a circle, the fibre over this point. The motion of a zweibein along a line is a path in the bundle of all fibres. **Vertical** is the part of its velocity along the fibre, a rotation at a fixed point. **Horizontal** is the part that goes from fibre to fibre by parallel transport. These words do not mean directions in space.
+
+`math/bundle.js` describes the path with one angle in each fibre, measured from the first tangent of the line, carried along. For a horizontal motion this angle is constant. Its derivative with respect to the length is the connection form *ω* = **e**<sub>2</sub> · D**e**<sub>1</sub>/d*s*. For the frame of Darboux, *ω* is the geodesic curvature, and for the frame from the coordinates it is the spin connection.
+
+At a corner of the line, the frame of Darboux turns on the spot. This is a vertical motion with no horizontal part, so it takes some time of its own when the page runs. The motion can also be cut into steps, each of them first horizontal and then vertical.
+
+The graph can measure the angles from the frame of the coordinates as well. That is another section of the bundle. The horizontal paths are the same, but they are drawn with a slope.
+
+## Curves in space
+
 For curves in space, the frame of Frenet and Serret comes from the first three derivatives. The parallel frame of Bishop is carried along the curve like a vector on a surface. The angle between the two grows by the torsion per length. On a closed curve, the parallel frame misses itself by 360° times the writhe, apart from whole turns.
 
 ## The picture

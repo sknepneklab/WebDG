@@ -26,7 +26,7 @@ export function defaultScene() {
     point: { u: 0, v: 0, angle: 30, basis: true, normal: true, plane: true, principal: false, reciprocal: false, circles: 'none', paraboloid: false },
     path: { kind: 'geodesic', length: 4, position: 0, speed: 1, repeat: false, radius: 0.5, width_u: 0.15, width_v: 0.15, corners: [], target: [], drawn: [], closed: true, fan: 0, spread: 60, rings: false },
     transport: { vector: false, angle: 90, copies: 12, space: false, rolled: false },
-    frame: { show: false, kind: 'parallel', angle: 0, copies: 0, axis: false },
+    frame: { show: false, kind: 'parallel', angle: 0, turn: 360, copies: 0, axis: false, split: false, steps: 0, from: 'parallel' },
     curve: { frenet: true, parallel: false, angle: 0, copies: 0, ribbon: 'none', plane: 'none', circle: false, axis: false, thickness: 1 },
     view: {
       colour: 'plain', map: 'viridis', surface: 1, net: true, lines: 24, field: 'none', size: 1, labels: true, hidden: true,
@@ -40,11 +40,11 @@ export const LIMITS = {
   point: { u: [-1e3, 1e3], v: [-1e3, 1e3], angle: [-360, 360] },
   path: { length: [0.01, 500], position: [0, 1], speed: [0.05, 20], radius: [0.001, 50], width_u: [0.005, 0.9], width_v: [0.005, 0.9], fan: [0, 72], spread: [1, 360] },
   transport: { angle: [-360, 360], copies: [0, 100] },
-  frame: { angle: [-360, 360], copies: [0, 100] },
+  frame: { angle: [-360, 360], turn: [-3600, 3600], copies: [0, 100], steps: [0, 60] },
   curve: { angle: [-360, 360], copies: [0, 200], thickness: [0.2, 4] },
   view: { surface: [0, 1], lines: [2, 100], size: [0.2, 3], fog: [0, 1] },
 };
-const WHOLE = { path: ['fan'], transport: ['copies'], frame: ['copies'], curve: ['copies'], view: ['lines'] };
+const WHOLE = { path: ['fan'], transport: ['copies'], frame: ['copies', 'steps'], curve: ['copies'], view: ['lines'] };
 
 /** Kinds of lines. aims: the direction at the point matters; long: the length can be chosen */
 export const LINES = {
@@ -67,18 +67,19 @@ export const LINES = {
 export const FRAMES = {
   parallel: { label: 'Parallel', text: 'It is carried along by parallel transport. So it never turns around the normal.' },
   darboux: { label: 'Darboux', text: 'The first axis is the tangent of the line. It turns around the normal at the rate of the geodesic curvature.' },
+  turning: { label: 'Turning steadily', text: 'It turns around the normal by the same angle on every piece of the line, as seen from a frame that is carried along.' },
   coordinate: { label: 'From the coordinates', text: 'The first axis has the direction of <b>r</b><sub>u</sub>. The second one is perpendicular to it, which <b>r</b><sub>v</sub> need not be. How it turns around the normal is the spin connection of these coordinates.' },
   principal: { label: 'Principal directions', text: 'The axes are the directions of the largest and smallest curvature.' },
   frenet: { label: 'Frenet and Serret', text: 'The frame of the line as a curve in space: tangent, normal and binormal. It does not know about the surface.' },
 };
 
 export const COLOURS = { surface: ['plain', 'gauss', 'mean', 'largest', 'smallest', 'index', 'area'], curve: ['plain', 'kappa', 'tau'] };
-const GRAPHS = ['none', 'flat', 'sphere', 'curvature', 'rates', 'angles', 'euler', 'ring', 'frenet', 'tangents', 'twist'];
+const GRAPHS = ['none', 'flat', 'sphere', 'curvature', 'rates', 'angles', 'euler', 'ring', 'bundle', 'frenet', 'tangents', 'twist'];
 const CHOICES = {
   system: { kind: ['surface', 'curve'], surface: Object.keys(SURFACES), curve: Object.keys(CURVES) },
   point: { circles: ['none', 'direction', 'principal'] },
   path: { kind: Object.keys(LINES) },
-  frame: { kind: Object.keys(FRAMES) },
+  frame: { kind: Object.keys(FRAMES), from: ['parallel', 'coordinate'] },
   curve: { ribbon: ['none', 'frenet', 'parallel'], plane: ['none', 'osculating', 'normal', 'rectifying'] },
   view: {
     colour: [...new Set([...COLOURS.surface, ...COLOURS.curve])], map: ['viridis', 'blues'], field: ['none', 'principal', 'asymptotic', 'coordinates'], graph: GRAPHS, background: ['paper', 'white', 'black'],
@@ -89,6 +90,8 @@ const GROUPS = ['system', 'point', 'path', 'transport', 'frame', 'curve', 'view'
 export const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export const isCurve = (scene) => scene.system.kind === 'curve';
+/** Is the motion of the frame shown as a path in the bundle of frames? The frame of Frenet and Serret is not tangent to the surface, so it is not in there. */
+export const isSplit = (scene) => !isCurve(scene) && scene.frame.show && scene.frame.split && scene.frame.kind !== 'frenet' && scene.path.kind !== 'none';
 /** What the lists in math/surfaces.js or math/curves.js say about the present surface or curve */
 export const entryOf = ({ system }) => (system.kind === 'curve' ? CURVES[system.curve] : SURFACES[system.surface]);
 export const parametersOf = (scene) => { const entry = entryOf(scene);  return entry.own ? OWN : entry.parameters; };

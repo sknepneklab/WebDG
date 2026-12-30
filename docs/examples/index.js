@@ -14,6 +14,7 @@ import transport from './transport.js';
 import foucault from './foucault.js';
 import triangles from './triangles.js';
 import moving from './moving.js';
+import bundle from './bundle.js';
 import gaussmap from './gaussmap.js';
 import bending from './bending.js';
 import circles from './circles.js';
@@ -26,4 +27,4 @@ import bishop from './bishop.js';
 import knots from './knots.js';
 import natural from './natural.js';
 
-export const EXAMPLES = [first, curvature, zweibein, geodesics, transport, foucault, triangles, moving, gaussmap, bending, circles, cone, directions, moebius, own, helix, bishop, knots, natural];
+export const EXAMPLES = [first, curvature, zweibein, geodesics, transport, foucault, triangles, moving, bundle, gaussmap, bending, circles, cone, directions, moebius, own, helix, bishop, knots, natural];
