@@ -12,7 +12,7 @@ Metric, normal, second fundamental form, curvatures and Christoffel symbols foll
 
 ## Lines
 
-- **Geodesics** and the other lines are integrated with the method of Runge and Kutta (fourth order). The direction is kept as a vector in space, so nothing special happens at a pole.
+- **Geodesics** and the other lines are integrated with the method of Runge and Kutta (fourth order). The direction is kept as a vector in space, so nothing special happens at a pole. A step ends at the edge of the surface if any place that it looks at lies beyond, because the formulas can lead anywhere from there.
 - **The shortest line** between two points starts from 90 geodesics in all directions. The ones that pass close to the target are improved with Newton's method, and the shortest is kept. Where the curvature is strongly negative, geodesics run apart too fast for this. Then a chain of points is pulled tight first.
 - **Circles** are the ends of geodesics of the same length.
 
@@ -35,6 +35,28 @@ All zweibeins at one point differ by an angle only, so they make up a circle, th
 At a corner of the line, the frame of Darboux turns on the spot. This is a vertical motion with no horizontal part, so it takes some time of its own when the page runs. The motion can also be cut into steps, each of them first horizontal and then vertical.
 
 The graph can measure the angles from the frame of the coordinates as well. That is another section of the bundle. The horizontal paths are the same, but they are drawn with a slope.
+
+## Moves of a frame, and Lie brackets
+
+A zweibein has three moves: *H*<sub>1</sub> and *H*<sub>2</sub> carry it along its own first or second axis, and *V* turns it on the spot. In the bundle of frames these are three vector fields, two of them horizontal and one vertical. Their brackets are
+
+- [*H*<sub>1</sub>, *H*<sub>2</sub>] = *KV*
+- [*V*, *H*<sub>1</sub>] = *H*<sub>2</sub>
+- [*V*, *H*<sub>2</sub>] = −*H*<sub>1</sub>
+
+`math/moves.js` makes the loop: one move, another, and both undone in the same order. What is left over, divided by the sizes of the two moves, goes to the bracket for small loops. The shift is read off along the first axes of the frame, and the turn after carrying the last frame back to the start.
+
+If *K* is the same everywhere, the three fields make up a Lie algebra: so(3) for *K* > 0, se(2) for *K* = 0, and sl(2, ℝ) for *K* < 0. The page decides this from the values of *K* on the mesh.
+
+## The group of rotations
+
+`math/rotation.js` keeps a rotation as a unit quaternion, which is an element of SU(2). Both signs are the same rotation. An element of the algebra so(3) is an axis with a rate, and it gives the point **r** the velocity **ω** × **r**.
+
+On the unit sphere, **e**<sub>1</sub>, **e**<sub>2</sub> and **n** are the columns of a rotation matrix. So the bundle of frames of the sphere is the group itself. Turns around axes in space multiply this matrix from the left. The moves along the axes of the frame multiply it from the right.
+
+In the ball, a rotation lies at its axis times its angle, and the angle is at most 180°. Opposite points of the surface are the same rotation. A way crosses the surface where the quaternion changes its sign. An odd number of crossings cannot be pulled together, an even number can.
+
+For two full turns the page shows how. Both happen at the same time, the second around an axis that is slowly turned over. Up to a right angle between the axes, the way crosses the surface twice. Beyond it, the way stays inside the ball, and at 180° it is a single point.
 
 ## Curves in space
 

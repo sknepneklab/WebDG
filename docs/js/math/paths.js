@@ -7,11 +7,17 @@ import { add, align, along, angleBetween, beside, cross, distance, dot, flatten,
 
 const { PI, abs, atan, ceil, max, min, sqrt } = Math;
 
-/** One step of length h by the method of Runge and Kutta. With a field the direction is given; without one the line is a geodesic. */
+/**
+ * One step of length h by the method of Runge and Kutta. With a field the direction is given; without one the line is a geodesic.
+ * outside: the step leaves the surface. This includes the places on the way, because beyond an edge the formulas can lead anywhere.
+ */
 function stride(surface, q, T, h, field) {
   const chart = surface.chart(q), c = chart.to(q);
+  let left = false;
   const rates = (c_, T_) => {
-    const p = chart.from(c_), [, ru, rv, ruu, ruv, rvv] = surface.jet(...p), t = field ? field(p, T_) : T_;
+    const p = chart.from(c_);
+    left ||= surface.canonical(p).outside;
+    const [, ru, rv, ruu, ruv, rvv] = surface.jet(...p), t = field ? field(p, T_) : T_;
     if (!t) return null;
     const [a, b] = surface.components(t, ru, rv), dc = chart.push(p, a, b);
     if (field) return { dc, dT: [0, 0, 0] };
@@ -25,7 +31,7 @@ function stride(surface, q, T, h, field) {
   const raw = chart.from([0, 1].map((i) => c[i] + sum(k1.dc[i], k2.dc[i], k3.dc[i], k4.dc[i])));
   if (!Number.isFinite(raw[0] + raw[1])) return null;
   const { q: next, outside } = surface.canonical(raw), end = [0, 1, 2].map((i) => T[i] + sum(k1.dT[i], k2.dT[i], k3.dT[i], k4.dT[i]));
-  return { q: next, T: end, outside };
+  return { q: next, T: end, outside: outside || left };
 }
 
 /** How many smaller steps a step needs, where the line bends a lot or the coordinates change quickly */

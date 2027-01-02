@@ -162,7 +162,7 @@ export class Plot {
 /**
  * series: [{ x, y, name, past, tone, dashed, dots, points, label }]. The pointer reads the last one that is not past, or all that have a
  * label if there are any. tone is the place of the colour, from 0. Series with labels need a key next to the graph.
- * options: xLabel, yLabel, xName, yName, log, logX, logY (only one axis), reference: { value, name }, marks: [{ x, name }], least (smallest height of the axis)
+ * options: xLabel, yLabel, xName, yName, log, logX, logY (only one axis), reference: { value, name, right: name at the right end }, marks: [{ x, name }], least (smallest height of the axis)
  */
 export class LineGraph extends Plot {
   constructor(label, options) {
@@ -211,6 +211,7 @@ export class LineGraph extends Plot {
       if (y1 - y0 < least) [y0, y1] = [(y0 + y1 - least) / 2, (y0 + y1 + least) / 2];
       const pad = 0.06 * (y1 - y0);
       [y0, y1] = [y0 >= 0 && y0 - pad < 0 ? 0 : y0 - pad, y1 + pad];
+      if (reference?.right) [y0, y1] = [Math.min(y0, reference.value - 2 * pad), Math.max(y1, reference.value + 2 * pad)];       // room for the name on both sides
     }
     const yTicks = tall ? decades(y0, y1, (bottom - MARGIN.top) / 24) : niceTicks(y0, y1, (bottom - MARGIN.top) / 34), yTexts = tall ? yTicks.map(tickLabel) : labels(yTicks);
     this.left = Math.max(MARGIN.left, ...yTexts.map((text) => ink.measureText(text).width + 24));
@@ -272,9 +273,10 @@ export class LineGraph extends Plot {
       this.note(ink, mark.name, X(mark.x) + 4, bottom - 3, this.colour.faint);
     }
     if (reference) {
-      const y = Y(reference.value), above = y - MARGIN.top > 18;
+      const y = Y(reference.value), wide = ink.measureText(reference.name).width + 8, free = (from, to) => !this.series.some((s) => s.x.some((x, i) => usableX(x) && X(x) > right - wide && Y(s.y[i]) > from && Y(s.y[i]) < to));
+      const above = reference.right ? free(y - 18, y) : y - MARGIN.top > 18;
       ink.textBaseline = above ? 'bottom' : 'top';
-      this.note(ink, reference.name, this.left + 4, y + (above ? -3 : 3), this.colour.text);
+      this.note(ink, reference.name, reference.right ? right - wide + 4 : this.left + 4, y + (above ? -3 : 3), this.colour.text);
     }
     // Names at the ends of the lines. Where two would overlap, the older run gives way.
     const placed = [];

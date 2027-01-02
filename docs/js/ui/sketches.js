@@ -1,4 +1,5 @@
-// Small pictures that are not graphs: the line rolled out in the plane, directions on the unit sphere, and the bundle of frames.
+// Small pictures that are not graphs: the line rolled out in the plane, directions on the unit sphere, the bundle of frames, and
+// the ball of all rotations.
 
 import { cross, dot, nearest, scale, turn } from '../math/vec.js';
 import { Plot } from './graph.js';
@@ -148,9 +149,10 @@ export class BundleSketch extends Sketch {
   }
 }
 
-/** content: { trail: unit vectors, passed, here: unit vector, camera, name } */
-export class SphereSketch extends Sketch {
-  sketch(ink, { trail, passed, here, camera, name }) {
+/** A round picture that turns with the large one */
+class RoundSketch extends Sketch {
+  /** Draw the sphere, and give the functions that put something into it */
+  globe(ink, camera) {
     const R = min(this.width, this.height) / 2 - 16, a = camera.axes, middle = [this.width / 2, this.height / 2];
     const see = (v) => [middle[0] + R * (a[0] * v[0] + a[1] * v[1] + a[2] * v[2]), middle[1] - R * (a[3] * v[0] + a[4] * v[1] + a[5] * v[2]), a[6] * v[0] + a[7] * v[1] + a[8] * v[2]];
     const line = (list, colour, width, faint = 0.3) => {      // the far side is faint
@@ -180,17 +182,74 @@ export class SphereSketch extends Sketch {
     for (const height of [-0.7, 0, 0.7]) line(circle([0, 0, 1], height), this.colour.axis, 0.75, 0.4);
     for (const k of [0, 1, 2]) line(circle([cos((k * PI) / 3), sin((k * PI) / 3), 0], 0), this.colour.axis, 0.75, 0.4);
     this.stroke(ink, circle([a[6], a[7], a[8]], 0).map(see), this.colour.axis, 1);
+    return { R, middle, see, line, front: (v) => dot(v, a.slice(6)) >= 0 };
+  }
+
+  /** Where a name beside the tip of an arrow from the middle belongs */
+  beside(tip, middle, far) {
+    const long = hypot(tip[0] - middle[0], tip[1] - middle[1]), [ux, uy] = long > 8 ? [(tip[0] - middle[0]) / long, (tip[1] - middle[1]) / long] : [0.7, -0.7];
+    return [tip[0] + far * ux, tip[1] + far * uy];
+  }
+}
+
+/** content: { trail: unit vectors, passed, here: unit vector, camera, name } */
+export class SphereSketch extends RoundSketch {
+  sketch(ink, { trail, passed, here, camera, name }) {
+    const { middle, see, line, front } = this.globe(ink, camera);
     line(trail, this.colour.past, 1.5);
     line([...trail.slice(0, passed), here], this.colour.text, 2.5, 0.35);
     const tip = see(here);
-    ink.globalAlpha = dot(here, a.slice(6)) >= 0 ? 1 : 0.4;
+    ink.globalAlpha = front(here) ? 1 : 0.4;
     this.stroke(ink, [middle, tip], this.colour.tones[1], 2);
     this.dot(ink, tip, 4, this.colour.tones[1]);
     ink.font = `bold 15px ${getComputedStyle(this.element).getPropertyValue('--font-display')}`;
     ink.textAlign = 'center';
     ink.textBaseline = 'middle';
-    const far = hypot(tip[0] - middle[0], tip[1] - middle[1]), [ux, uy] = far > 8 ? [(tip[0] - middle[0]) / far, (tip[1] - middle[1]) / far] : [0.7, -0.7];
-    this.note(ink, name, tip[0] + 13 * ux, tip[1] + 13 * uy, this.colour.text);
+    this.note(ink, name, ...this.beside(tip, middle, 13), this.colour.text);
     ink.globalAlpha = 1;
+  }
+}
+
+/** All rotations as a ball: the direction is the axis and the distance from the middle the angle, up to 180° at the surface.
+ *  content: { points: see pathInBall, t: how much of it is over, here: a place in the ball, other: points of a second path, or null, camera } */
+export class BallSketch extends RoundSketch {
+  sketch(ink, { points, t, here, other, camera }) {
+    const { R, middle, see, line } = this.globe(ink, camera), { colour } = this, pieces = (list, last) => {
+      const out = [];
+      for (const p of list) {
+        if (!out.length || p.jump) out.push([]);
+        out.at(-1).push(p.at);
+      }
+      if (last && out.length) out.at(-1).push(last);
+      return out;
+    };
+    if (other) for (const part of pieces(other)) {
+      this.stroke(ink, part.map(see), colour.past, 1.5, [4, 4]);
+      this.dot(ink, see(part.at(-1)), 3.5, colour.past);
+    }
+    for (const part of pieces(points)) line(part, colour.past, 1.5, 0.6);
+    const over = points.filter((p) => p.t < t), jumps = points.filter((p) => p.jump);
+    // The last piece ends at the present place, unless the surface lies in between.
+    for (const part of pieces(over, over.length && hypot(...here.map((x, i) => x - over.at(-1).at[i])) < 1 ? here : null)) line(part, colour.text, 2.5, 0.5);
+    this.stroke(ink, [middle, see(here)], colour.tones[3], 2);
+    for (const { at } of jumps) for (const end of [at, scale(at, -1)]) {       // opposite points are the same rotation
+      const [x, y] = see(end);
+      ink.strokeStyle = colour.text;
+      ink.fillStyle = colour.surface;
+      ink.lineWidth = 1.75;
+      ink.beginPath();
+      ink.arc(x, y, 4.5, 0, 7);
+      ink.fill();
+      ink.stroke();
+    }
+    this.dot(ink, middle, 2.5, colour.text);
+    this.dot(ink, see(here), 4.5, colour.tones[2]);
+    ink.textBaseline = 'middle';
+    ink.textAlign = 'left';
+    ink.fillStyle = colour.faint;
+    ink.fillText('180° at the surface', max(6, middle[0] - R - 118), this.height - 9);
+    const at = see(here), first = points.find((p) => hypot(...p.at) > 0.15), right = first && see(first.at)[0] > middle[0];      // the name goes where the way does not
+    ink.textAlign = right ? 'right' : 'left';
+    if (hypot(at[0] - middle[0], at[1] - middle[1]) > 24) this.note(ink, 'no turn', middle[0] + (right ? -7 : 7), middle[1] + (at[1] > middle[1] ? -10 : 10), colour.text);
   }
 }

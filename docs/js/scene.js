@@ -3,6 +3,7 @@
 
 import { CURVES } from './math/curves.js';
 import { Formulas, words } from './math/formula.js';
+import { LOOPS } from './math/moves.js';
 import { SURFACES } from './math/surfaces.js';
 
 export const FORMAT = 'webdg-scene';
@@ -24,7 +25,8 @@ export function defaultScene() {
     },
     shape: {},                                           // values of the parameters, such as { R: 1.5, r: 0.6 }
     point: { u: 0, v: 0, angle: 30, basis: true, normal: true, plane: true, principal: false, reciprocal: false, circles: 'none', paraboloid: false },
-    path: { kind: 'geodesic', length: 4, position: 0, speed: 1, repeat: false, radius: 0.5, width_u: 0.15, width_v: 0.15, corners: [], target: [], drawn: [], closed: true, fan: 0, spread: 60, rings: false },
+    path: { kind: 'geodesic', length: 4, position: 0, speed: 1, repeat: false, radius: 0.5, width_u: 0.15, width_v: 0.15, corners: [], target: [], drawn: [], closed: true, fan: 0, spread: 60, rings: false, moves: 'h1h2', side: 0.6, swing: 30 },
+    rotation: { kind: 'one', theta: 35, phi: 250, angle: 360, theta2: 90, phi2: 0, angle2: 90, order: 'ab', pull: 0, field: true, globe: true },
     transport: { vector: false, angle: 90, copies: 12, space: false, rolled: false },
     frame: { show: false, kind: 'parallel', angle: 0, turn: 360, copies: 0, axis: false, split: false, steps: 0, from: 'parallel' },
     curve: { frenet: true, parallel: false, angle: 0, copies: 0, ribbon: 'none', plane: 'none', circle: false, axis: false, thickness: 1 },
@@ -38,7 +40,8 @@ export function defaultScene() {
 // Limits of every number. The controls use them, and so does the check of a loaded file.
 export const LIMITS = {
   point: { u: [-1e3, 1e3], v: [-1e3, 1e3], angle: [-360, 360] },
-  path: { length: [0.01, 500], position: [0, 1], speed: [0.05, 20], radius: [0.001, 50], width_u: [0.005, 0.9], width_v: [0.005, 0.9], fan: [0, 72], spread: [1, 360] },
+  path: { length: [0.01, 500], position: [0, 1], speed: [0.05, 20], radius: [0.001, 50], width_u: [0.005, 0.9], width_v: [0.005, 0.9], fan: [0, 72], spread: [1, 360], side: [0.01, 20], swing: [1, 180] },
+  rotation: { theta: [0, 180], phi: [-360, 360], angle: [-720, 720], theta2: [0, 180], phi2: [-360, 360], angle2: [-720, 720], pull: [0, 1] },
   transport: { angle: [-360, 360], copies: [0, 100] },
   frame: { angle: [-360, 360], turn: [-3600, 3600], copies: [0, 100], steps: [0, 60] },
   curve: { angle: [-360, 360], copies: [0, 200], thickness: [0.2, 4] },
@@ -61,6 +64,8 @@ export const LINES = {
   curvature1: { label: 'Line of curvature, larger', aims: true, long: true, text: 'It follows the direction of the larger principal curvature.' },
   curvature2: { label: 'Line of curvature, smaller', aims: true, long: true, text: 'It follows the direction of the smaller principal curvature.' },
   asymptotic: { label: 'Asymptotic line', aims: true, long: true, text: 'Its normal curvature is 0, so its tangent plane contains its circle of curvature. There are such lines only where <i>K</i> is negative.' },
+  bracket: { label: 'Loop of four moves', aims: true, text: 'The frame makes one move, then another, undoes the first, and undoes the second. What is left over shows the Lie bracket of the two moves.' },
+  rotation: { label: 'Turn of the whole sphere', text: 'The sphere turns around an axis and takes the frame along. This is the group SO(3).' },
   drawn: { label: 'Drawn by hand', text: 'Take the pencil at the right of the picture and draw on the surface.' },
 };
 
@@ -74,11 +79,12 @@ export const FRAMES = {
 };
 
 export const COLOURS = { surface: ['plain', 'gauss', 'mean', 'largest', 'smallest', 'index', 'area'], curve: ['plain', 'kappa', 'tau'] };
-const GRAPHS = ['none', 'flat', 'sphere', 'curvature', 'rates', 'angles', 'euler', 'ring', 'bundle', 'frenet', 'tangents', 'twist'];
+const GRAPHS = ['none', 'flat', 'sphere', 'curvature', 'rates', 'angles', 'euler', 'ring', 'bundle', 'left', 'ball', 'frenet', 'tangents', 'twist'];
 const CHOICES = {
   system: { kind: ['surface', 'curve'], surface: Object.keys(SURFACES), curve: Object.keys(CURVES) },
   point: { circles: ['none', 'direction', 'principal'] },
-  path: { kind: Object.keys(LINES) },
+  path: { kind: Object.keys(LINES), moves: Object.keys(LOOPS) },
+  rotation: { kind: ['one', 'two', 'loop'], order: ['ab', 'ba'] },
   frame: { kind: Object.keys(FRAMES), from: ['parallel', 'coordinate'] },
   curve: { ribbon: ['none', 'frenet', 'parallel'], plane: ['none', 'osculating', 'normal', 'rectifying'] },
   view: {
@@ -86,12 +92,14 @@ const CHOICES = {
   },
 };
 
-const GROUPS = ['system', 'point', 'path', 'transport', 'frame', 'curve', 'view'];
+const GROUPS = ['system', 'point', 'path', 'rotation', 'transport', 'frame', 'curve', 'view'];
 export const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export const isCurve = (scene) => scene.system.kind === 'curve';
+/** Lines that say themselves how the frame moves */
+export const isGiven = (scene) => !isCurve(scene) && ['bracket', 'rotation'].includes(scene.path.kind);
 /** Is the motion of the frame shown as a path in the bundle of frames? The frame of Frenet and Serret is not tangent to the surface, so it is not in there. */
-export const isSplit = (scene) => !isCurve(scene) && scene.frame.show && scene.frame.split && scene.frame.kind !== 'frenet' && scene.path.kind !== 'none';
+export const isSplit = (scene) => !isCurve(scene) && scene.frame.show && scene.frame.split && scene.frame.kind !== 'frenet' && scene.path.kind !== 'none' && !isGiven(scene);
 /** What the lists in math/surfaces.js or math/curves.js say about the present surface or curve */
 export const entryOf = ({ system }) => (system.kind === 'curve' ? CURVES[system.curve] : SURFACES[system.surface]);
 export const parametersOf = (scene) => { const entry = entryOf(scene);  return entry.own ? OWN : entry.parameters; };

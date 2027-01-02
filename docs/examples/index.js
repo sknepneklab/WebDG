@@ -4,7 +4,8 @@
 //   scene       the settings that differ from the defaults; see js/scene.js
 //   look        where to look from; see js/view/camera.js
 //   guide       { intro, sections: [{ title, body, tries, list }], references }
-//               tries: buttons, { label, set: { 'group.key': value }, look, run(app), start }; start: move along the line
+//               tries: buttons, { label, set: { 'group.key': value }, look, run(app), start, glide, seconds };
+//               start: move along the line; glide: { 'group.key': [from, to] }, settings that then change by themselves
 
 import first from './first.js';
 import curvature from './curvature.js';
@@ -15,6 +16,8 @@ import foucault from './foucault.js';
 import triangles from './triangles.js';
 import moving from './moving.js';
 import bundle from './bundle.js';
+import brackets from './brackets.js';
+import rotations from './rotations.js';
 import gaussmap from './gaussmap.js';
 import bending from './bending.js';
 import circles from './circles.js';
@@ -27,4 +30,4 @@ import bishop from './bishop.js';
 import knots from './knots.js';
 import natural from './natural.js';
 
-export const EXAMPLES = [first, curvature, zweibein, geodesics, transport, foucault, triangles, moving, bundle, gaussmap, bending, circles, cone, directions, moebius, own, helix, bishop, knots, natural];
+export const EXAMPLES = [first, curvature, zweibein, geodesics, transport, foucault, triangles, moving, bundle, brackets, rotations, gaussmap, bending, circles, cone, directions, moebius, own, helix, bishop, knots, natural];

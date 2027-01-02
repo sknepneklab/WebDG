@@ -4,11 +4,13 @@
 
 import { Lift } from '../docs/js/math/bundle.js';
 import { compileMap, pretty, valueOf } from '../docs/js/math/formula.js';
+import { LOOPS, algebraOf, bracketOf, leftOver, loop } from '../docs/js/math/moves.js';
 import { FIELDS, angleOf, circle, connect, coordinateLine, direction, geodesic, join, march, reach, through, triangle } from '../docs/js/math/paths.js';
+import { Turning, after, angleOfTurn, apply, axisAt, inBall, inverse, motionOf, pathInBall, spin } from '../docs/js/math/rotation.js';
 import { Surface } from '../docs/js/math/surface.js';
 import { SURFACES } from '../docs/js/math/surfaces.js';
 import { Path } from '../docs/js/math/transport.js';
-import { cross, distance, dot, norm, principal, scale, sub } from '../docs/js/math/vec.js';
+import { add, cross, distance, dot, norm, principal, scale, sub, unit } from '../docs/js/math/vec.js';
 import { near, ok, refused, runGroups, surfaceOf } from './common.mjs';
 
 const { PI, abs, cos, cosh, sin, sqrt, tanh } = Math, TURN = 2 * PI;
@@ -111,6 +113,17 @@ await runGroups({
       const s = surfaceOf('helicoid', { A }), end = geodesic(s, [-1, -0.8], direction(s, [-1, -0.8], 0.6), 2.5).samples.at(-1);
       near(end.q[0], geodesic(surfaceOf('helicoid', { A: 10 }), [-1, -0.8], direction(surfaceOf('helicoid', { A: 10 }), [-1, -0.8], 0.6), 2.5).samples.at(-1).q[0], 1e-7, 'bending does not change geodesics');
     }
+    // no jumps, in particular not over an edge: a chord is never longer than the line
+    for (const name of named) {
+      const s = surfaceOf(name);
+      for (const [f, g] of spots) for (let k = 0; k < 8; k++) {
+        const q = inside(s, f, g), { samples, stopped } = geodesic(s, q, direction(s, q, (k * PI) / 4 + 0.1), 1.5 * s.size);
+        for (let i = 1; i < samples.length; i++) if (distance(samples[i].r, samples[i - 1].r) > 1.002 * (samples[i].s - samples[i - 1].s) + 1e-9) { ok(false, `${name}: a jump on the geodesic ${k} from ${q}`);  break; }
+        if (stopped) ok([0, 1].some((i) => !s.wraps(i) && Math.min(abs(samples.at(-1).q[i] - s.low[i]), abs(samples.at(-1).q[i] - s.high[i])) < 1e-5 * s.span[i]), `${name}: a geodesic ends at ${samples.at(-1).q}, which is no edge`);
+      }
+    }
+    const P = surfaceOf('pseudosphere', { R: 1 });               // here a step could come down on the other side of the rim
+    for (let length = 0.7; length < 1.2; length += 0.004) { const g = geodesic(P, [0.75, 1.3], direction(P, [0.75, 1.3], -PI / 2), length);  ok(g.stopped ? abs(g.samples.at(-1).q[0] - 0.05) < 1e-6 : length < 0.75, `the rim stops a line of the length ${length}`); }
     const M = surfaceOf('moebius'), around = new Path(M, coordinateLine(M, [0, 0], 0, TURN));
     ok(around.closed && around.reversed && around.holonomy === null, 'once around a Möbius strip');
   },
@@ -215,6 +228,92 @@ await runGroups({
       near(last.angle, l.total, 1e-9, `${name}: with all turns`);
       for (const s of [0.1, 0.5, 0.77].map((f) => f * path.length)) near(l.at(l.positionOf(s)).s, s, 1e-9, `${name}: the position of a place`);
     }
+  },
+
+  brackets() {
+    // small loops: what is left over, divided by the size, goes to the bracket. Two sizes give the value at zero.
+    const kinds = Object.keys(LOOPS);
+    for (const [name, p, flip] of [['sphere', { R: 1.3 }], ['torus'], ['ellipsoid'], ['pseudosphere', { R: 1 }], ['helicoid', { A: 30 }], ['sheet'], ['monkey'], ['torus', {}, true]]) {
+      const s = surfaceOf(name, p, flip), h = 0.02 * s.size;
+      for (const [f, g] of spots.slice(0, 2)) for (const angle of [0.3, 2]) for (const kind of kinds) {
+        const q = inside(s, f, g), T = direction(s, q, angle), [a, b] = [h, h / 2].map((t) => bracketOf(s, q, T, kind, t, t / s.size)), limit = LOOPS[kind].limit(s.at(...q).K);
+        limit.forEach((x, i) => near(2 * b[i] - a[i], x, 4e-3 * Math.max(1, abs(x), 1 / s.size ** 2), `${name}${flip ? ', flipped' : ''}, ${kind}: part ${i + 1} of the bracket`));
+      }
+    }
+    // On the unit sphere a frame is a rotation matrix, and a move along its own axes multiplies it from the right.
+    const S = surfaceOf('sphere', { R: 1 }), q = [1.2, 0.8], T = direction(S, q, 0.7), columns = ({ n, e1 }) => [e1, cross(n, e1), n];
+    const times = (A, B) => B.map((c) => [0, 1, 2].map((i) => A[0][i] * c[0] + A[1][i] * c[1] + A[2][i] * c[2]));
+    const step = { H1: (t) => [[cos(t), 0, -sin(t)], [0, 1, 0], [sin(t), 0, cos(t)]], H2: (t) => [[1, 0, 0], [0, cos(t), -sin(t)], [0, sin(t), cos(t)]], V: (t) => [[cos(t), sin(t), 0], [-sin(t), cos(t), 0], [0, 0, 1]] };
+    near(dot(S.normal(...q), S.place(...q)), 1, 1e-12, 'the normal of the sphere points outwards');
+    for (const kind of kinds) for (const [side, swing] of [[0.6, 0.7], [1.3, 2.5]]) {
+      const l = loop(S, q, T, kind, side, swing);
+      let F = columns(l.first);
+      for (const { move, sign, end } of l.legs) {
+        F = times(F, step[move](sign * (move === 'V' ? swing : side)));
+        columns(end).forEach((c, i) => near(distance(c, F[i]), 0, 1e-7, `${kind}: a move is a matrix from the right`));
+      }
+      near(distance(l.last.r, F[2]), 0, 1e-7, `${kind}: and so the frame ends where the matrices say`);
+      ok(l.turned.length === l.samples.length && l.samples.every((p, i) => !i || p.s >= l.samples[i - 1].s), `${kind}: the length only grows`);
+      near(l.turned.at(-1), 0, 1e-12, `${kind}: the turns on the spot are undone`);
+      near(Math.max(...l.turned), kind === 'h1h2' ? 0 : swing, 1e-12, `${kind}: one turn in between`);
+    }
+    // In the plane: a loop of two shifts closes, and the other two can be written down.
+    const B = surfaceOf('sheet', { c: 0.001 }), at = [-0.2, 0.1], [t, w] = [0.5, 0.8], of = (kind) => leftOver(loop(B, at, direction(B, at, 0.4), kind, t, w));
+    for (const [kind, expected] of [['h1h2', [0, 0, 0]], ['vh1', [t * (cos(w) - 1), t * sin(w), 0]], ['vh2', [-t * sin(w), t * (cos(w) - 1), 0]]]) of(kind).forEach((x, i) => near(x, expected[i], 2e-4, `in the plane, ${kind}, part ${i + 1}`));
+    ok(loop(surfaceOf('pseudosphere', { R: 1 }), [0.75, 1.3], direction(surfaceOf('pseudosphere', { R: 1 }), [0.75, 1.3], -PI / 2), 'h1h2', 0.9, 0) === null, 'a loop that leaves the surface');
+    for (const [low, high, size, name] of [[1, 1, 1, 'so(3)'], [4, 4, 0.5, 'so(3)'], [0, 0, 2, 'se(2)'], [-1, -1, 1, 'sl(2, ℝ)'], [-1, 1, 1, null], [0.9, 1, 1, null], [1e-9, 1.1e-9, 1, 'se(2)']]) ok(algebraOf(low, high, size) === name, `K from ${low} to ${high}: ${algebraOf(low, high, size)}`);
+  },
+
+  rotations() {
+    const a = axisAt(0.7, 2), b = axisAt(1.9, 5), v = [0.3, -1.2, 0.5];
+    // the formula of Rodrigues, and the order
+    for (const x of [0.3, 2, 4, -1]) near(distance(apply(spin(a, x), v), add(add(scale(v, cos(x)), scale(cross(a, v), sin(x))), scale(a, dot(a, v) * (1 - cos(x))))), 0, 1e-12, `a turn by ${x}`);
+    near(distance(apply(after(spin(a, 1), spin(b, 2)), v), apply(spin(a, 1), apply(spin(b, 2), v))), 0, 1e-12, 'after(a, b) is first b, then a');
+    near(distance(apply(inverse(spin(a, 1)), apply(spin(a, 1), v)), v), 0, 1e-12, 'and back');
+    // the ball
+    for (const x of [0.2, 3.1]) near(distance(inBall(spin(a, x)), scale(a, x)), 0, 1e-12, 'a turn is at its axis times its angle');
+    for (const x of [3.2, 6]) near(distance(inBall(spin(a, x)), scale(a, x - TURN)), 0, 1e-12, 'more than half a turn is less than half a turn the other way');
+    near(distance(apply(spin(a, PI), v), apply(spin(scale(a, -1), PI), v)), 0, 1e-12, 'opposite points of the surface are the same rotation');
+    // small turns in both orders differ by the product of the angles, around the axis a × b
+    for (const x of [0.1, 0.01]) {
+      const gap = inBall(after(inverse(after(spin(b, x), spin(a, x))), after(spin(a, x), spin(b, x))));
+      near(distance(scale(gap, 1 / x ** 2), cross(a, b)), 0, 1.5 * x, `the bracket of two axes is a × b, from turns by ${x}`);
+    }
+    // closed ways, and how often they go through the surface
+    const way = (more) => motionOf({ kind: 'one', theta: 50, phi: 70, angle: 360, theta2: 90, phi2: 200, angle2: 90, order: 'ab', pull: 0, ...more });
+    for (const [more, crossings] of [[{ angle: 170 }, 0], [{ angle: 190 }, 1], [{}, 1], [{ angle: 720 }, 2], [{ angle: 1080 }, 3], ...[0, 0.1, 0.3, 0.49].map((pull) => [{ kind: 'loop', pull }, 2]), ...[0.5, 0.51, 0.8, 1].map((pull) => [{ kind: 'loop', pull }, 0])]) {
+      const motion = way(more), ball = pathInBall(motion), name = JSON.stringify(more);
+      ok(ball.crossings === crossings, `${name}: ${ball.crossings} times through the surface instead of ${crossings}`);
+      ball.points.forEach((p, i) => {
+        ok(norm(p.at) < 1 + 1e-9, `${name}: inside the ball`);
+        if (!i) return;
+        const last = ball.points[i - 1];
+        if (p.jump) near(distance(p.at, scale(last.at, -1)), 0, 0.03, `${name}: in again at the opposite point`);
+        else ok(distance(p.at, last.at) < 0.06, `${name}: no other jumps`);
+      });
+    }
+    for (const pull of [0, 0.2, 0.5, 0.77, 1]) near(distance(way({ kind: 'loop', pull }).at(1).g.slice(1), [0, 0, 0]) + abs(way({ kind: 'loop', pull }).at(1).g[0] - 1), 0, 1e-12, `two full turns are closed in SU(2) as well, pull ${pull}`);
+    near(way({}).at(1).g[0], -1, 1e-12, 'one full turn is −1 in SU(2)');
+    for (const theta of [10, 45, 80, 130]) for (const phi of [0, 33, 200, 270]) ok(pathInBall(way({ kind: 'loop', pull: 0.5, theta, phi })).crossings === 0, `axes at a right angle only touch the surface, ${theta}° and ${phi}°`);
+    // what a motion does to a frame on the sphere
+    const S = surfaceOf('sphere', { R: 1.4 }), q = [1.1, 0.6], r0 = S.place(...q), n = S.normal(...q), e1 = direction(S, q, 0.4), first = [e1, cross(n, e1), n];
+    for (const more of [{ angle: 250 }, { kind: 'two', angle: 80 }, { kind: 'two', angle: 80, order: 'ba' }, { kind: 'loop', pull: 0.3 }]) {
+      const motion = way(more), turning = new Turning(S, q, first, motion), name = JSON.stringify(more);
+      for (const p of turning.samples) near(distance(S.place(...p.q), p.r), 0, 1e-9, `${name}: the point stays on the sphere`);
+      for (const x of [0, 0.21, 0.68, 1]) {
+        const { g, rate, s } = turning.at(x), F = turning.frame(g, 0.3), r = apply(g, r0);
+        F.forEach((c, i) => F.forEach((d, j) => near(dot(c, d), i === j ? 1 : 0, 1e-12, `${name}: a right-angled frame`)));
+        near(distance(F[2], unit(r)), 0, 1e-12, `${name}: its third axis is the normal`);
+        near(turning.at(turning.positionOf(s)).s, s, 1e-9, `${name}: the position of a place`);
+        if (x === 0.21 || x === 0.68) { const h = 1e-5, slope = scale(sub(apply(motion.at(x + h).g, r0), apply(motion.at(x - h).g, r0)), 1 / (2 * h));  near(distance(slope, cross(rate, r)), 0, 1e-6 * norm(slope) + 1e-6, `${name}: the velocity of a point is ω × r`); }
+      }
+    }
+    const end = (order) => way({ kind: 'two', angle: 80, order }).at(1).g, turns = [spin(axisAt(50 * (PI / 180), 70 * (PI / 180)), 80 * (PI / 180)), spin(axisAt(PI / 2, 200 * (PI / 180)), PI / 2)];
+    near(angleOfTurn(after(end('ab'), inverse(after(turns[1], turns[0])))), 0, 1e-9, 'first a, then b');
+    near(angleOfTurn(after(end('ba'), inverse(after(turns[0], turns[1])))), 0, 1e-9, 'first b, then a');
+    const pole = new Turning(S, q, first, motionOf({ kind: 'one', theta: q[0] * (180 / PI), phi: q[1] * (180 / PI), angle: 360 }));
+    ok(pole.still && pole.at(0.3).s === 0, 'a point on the axis stays');
+    near(dot(pole.frame(pole.at(0.25).g)[0], first[1]), 1, 1e-9, 'and its frame turns in its fibre');
   },
 
   circles() {

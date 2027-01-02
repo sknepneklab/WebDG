@@ -3,10 +3,12 @@
 import { EXAMPLES } from '../../examples/index.js';
 import { CURVES } from '../math/curves.js';
 import { pretty } from '../math/formula.js';
+import { LOOPS } from '../math/moves.js';
+import { angleOfTurn, inBall } from '../math/rotation.js';
 import { SURFACES } from '../math/surfaces.js';
 import { dot } from '../math/vec.js';
 import { REFERENCES } from '../references.js';
-import { COLOURS, FRAMES, LINES, definitionOf, entryOf, isCurve, isSplit, parametersOf } from '../scene.js';
+import { COLOURS, FRAMES, LINES, definitionOf, entryOf, isCurve, isGiven, isSplit, parametersOf } from '../scene.js';
 import { QUANTITIES } from '../view/colour.js';
 import { controls, metrics } from './controls.js';
 import { download, format, h } from './dom.js';
@@ -99,6 +101,45 @@ export function panels(app) {
         help('The normal is <b>n</b> = <b>r</b><sub>u</sub> × <b>r</b><sub>v</sub> / |<b>r</b><sub>u</sub> × <b>r</b><sub>v</sub>|. The reciprocal vectors <b>r</b><sup>u</sup> and <b>r</b><sup>v</sup> have <b>r</b><sup>i</sup> · <b>r</b><sub>j</sub> = 1 for <i>i</i> = <i>j</i>, and otherwise 0.')));
   }
 
+  // ------------------------------------------- Moves and turns of a frame
+  function moves() {
+    const { path } = app.scene, { moves: kind } = path, { bracket } = LOOPS[kind], turns = kind !== 'h1h2', left = (k, each) => now((m) => m.left(app.scene, each)?.[k] ?? NaN);
+    return [
+      section('The moves',
+        select('path', 'moves', 'Which two', Object.entries(LOOPS).map(([key, { label }]) => [key, label])),
+        slider('path', 'side', 'Length of the moves along the axes', { min: 0.02, max: 2, log: true }),
+        turns && slider('path', 'swing', 'Angle of the turns, in degrees', { min: 2, max: 90, step: 1 }),
+        help('<i>H</i><sub>1</sub> and <i>H</i><sub>2</sub> carry the frame along its own axes, without turning it. <i>V</i> turns it on the spot. A minus means the opposite move.')),
+      plain('What is left over', metrics(app, [
+        ['Shift along <b>e</b><sub>1</sub>', left(0)], ['Shift along <b>e</b><sub>2</sub>', left(1)], ['Turn', now((m) => degrees(m.left(app.scene)?.[2]))]])),
+      plain('Divided by the size of the moves', metrics(app, [
+        ['Along <i>H</i><sub>1</sub>', left(0, true)], ['Along <i>H</i><sub>2</sub>', left(1, true)], ['Along <i>V</i>', left(2, true)], ['<i>K</i> at the start', now((m) => m.surface.at(...m.q).K)], ['Lie algebra', now((m) => m.algebra ?? 'none, as K changes')]]),
+        h('p', { class: 'equation', html: bracket }),
+        help('The first three are in radians and lengths. For small moves they go to the bracket of the two. The three moves make up a Lie algebra only if <i>K</i> is the same everywhere.')),
+    ];
+  }
+
+  function turns() {
+    const { rotation: r } = app.scene, degree = (key, label, min, max) => slider('rotation', key, label, { min, max, step: 1 }), axis = (two, name) => [degree(`theta${two}`, `Axis${name}: angle from <i>z</i>, in degrees`, 0, 180), degree(`phi${two}`, `Axis${name}: angle around <i>z</i>, in degrees`, 0, 360)];
+    const g = (read) => now((m) => (m.state?.g ? read(m.state.g, m) : NaN)), vector = (v) => v.map((x) => format(Math.abs(x) < 1e-9 ? 0 : x, 2)).join(', ');
+    return [
+      section('The turn',
+        choice('rotation', 'kind', 'What to do', [['one', 'One axis'], ['two', 'Two axes'], ['loop', 'Two full turns']]),
+        axis('', r.kind === 'two' ? ' <b>a</b>' : ''),
+        r.kind !== 'loop' && degree('angle', r.kind === 'two' ? 'Turn around <b>a</b>, in degrees' : 'Turn, in degrees', -720, 720),
+        r.kind === 'two' && [axis('2', ' <b>b</b>'), degree('angle2', 'Turn around <b>b</b>, in degrees', -720, 720), choice('rotation', 'order', 'Order', [['ab', 'First a, then b'], ['ba', 'First b, then a']])],
+        r.kind === 'loop' && slider('rotation', 'pull', 'Pull together', { min: 0, max: 1, step: 0.01, hint: 'Both full turns happen at the same time. At 0 they have the same axis, which makes 720°. At 1 the axes are opposite, and nothing moves.' }),
+        help('The axes can also be dragged in the picture.')),
+      moving(),
+      section('Show', checkbox('rotation', 'field', 'Velocity of the points'), checkbox('rotation', 'globe', 'Turn the lines on the sphere, too')),
+      plain('Turned so far', metrics(app, [
+        ['Angle, up to 180°', g((q) => degrees(angleOfTurn(q)))], ['Axis', g((q) => { const a = angleOfTurn(q);  return a < 1e-9 ? '—' : vector(inBall(q).map((x) => x / a)); })],
+        ['Quaternion', g(vector)],
+        ...(r.kind === 'two' ? [['Between the two orders, at the end', now((m) => degrees(m.difference))]] : []),
+      ]), help('This is the one turn that leads from the start to now. The quaternion is the same turn in the group SU(2), where a turn by 360° is −1 and only 720° is 1.')),
+    ];
+  }
+
   // --------------------------------------------------- Line and transport
   function line(panel) {
     const { path, transport: t } = app.scene;
@@ -107,7 +148,7 @@ export function panels(app) {
     const { kind } = path, about = LINES[kind], small = { min: 0.01, max: 0.5, step: 0.01 };
     return panel.append(...[
       section('Line',
-        select('path', 'kind', 'Kind', Object.entries(LINES).map(([key, { label }]) => [key, label, key === 'none' ? undefined : ['geodesic', 'shortest', 'triangle', 'circle'].includes(key) ? 'Geodesics' : ['u', 'v', 'box'].includes(key) ? 'Along the coordinates' : 'Others'])),
+        select('path', 'kind', 'Kind', Object.entries(LINES).map(([key, { label }]) => [key, label, key === 'none' ? undefined : ['bracket', 'rotation'].includes(key) ? 'Moves of a frame' : ['geodesic', 'shortest', 'triangle', 'circle'].includes(key) ? 'Geodesics' : ['u', 'v', 'box'].includes(key) ? 'Along the coordinates' : 'Others'])),
         help(about.text),
         about.long && slider('path', 'length', 'Length', { min: 0.2, max: 60, log: true }),
         about.aims && slider('point', 'angle', 'Direction, in degrees', { min: -180, max: 180, step: 1 }),
@@ -117,8 +158,9 @@ export function panels(app) {
         kind === 'geodesic' && [
           slider('path', 'fan', 'Neighbours', { min: 0, max: 36, step: 1, hint: 'Geodesics from the same point. They run together where <i>K</i> is positive, and apart where it is negative.' }),
           path.fan > 0 && [slider('path', 'spread', 'Angle between the outer ones, in degrees', { min: 5, max: 360, step: 5 }), checkbox('path', 'rings', 'Lines through points at equal distances')]]),
-      kind !== 'none' && moving(),
-      section('Parallel transport',
+      ...(kind === 'rotation' ? (app.model.turning ? turns() : []) : kind === 'bracket' ? [...moves(), moving()] : []),
+      kind !== 'none' && !isGiven(app.scene) && moving(),
+      !isGiven(app.scene) && section('Parallel transport',
         checkbox('transport', 'vector', 'Carry a vector along'),
         t.vector && [
           slider('transport', 'angle', 'Its angle to the line at the start, in degrees', { min: -180, max: 180, step: 1 }),
@@ -126,7 +168,7 @@ export function panels(app) {
           checkbox('transport', 'space', 'Compare with an arrow that is parallel in space')],
         checkbox('transport', 'rolled', 'Roll the line out on the tangent plane'),
         help('Carried along means: at every small step, the vector stays parallel to itself in space, and is then laid back into the tangent plane. It never turns around the normal. The arrows left behind are what a being on the surface would call parallel.')),
-      path.kind !== 'none' && plain('Around a closed line', metrics(app, [
+      kind !== 'none' && !isGiven(app.scene) && plain('Around a closed line', metrics(app, [
         ['Holonomy', now((m) => (m.closing ? (m.closing.reversed ? 'upside down' : degrees(m.closing.angle)) : 'not closed'))],
         ['∫<i>K</i> d<i>A</i> inside', now((m) => (m.closing?.inside ? degrees(m.closing.inside.curvature) : '—'))],
         ['Area inside', now((m) => m.closing?.inside?.area ?? NaN)],
@@ -152,6 +194,9 @@ export function panels(app) {
         section('Traces', copies, select('curve', 'ribbon', 'Ribbon', [['none', 'None'], ['frenet', 'From the curve to N'], ['parallel', 'From the curve to e₁']])),
         plain('How the Frenet–Serret frame moves', metrics(app, [['It goes along <b>T</b> by', () => 1], ['It turns around <b>T</b> by <i>τ</i>', now((m) => m.here.tau)], ['Around <b>N</b> by', () => 0], ['Around <b>B</b> by <i>κ</i>', now((m) => m.here.kappa)]]), help('Per unit of length, angles in radians.')));
     }
+    if (isGiven(app.scene)) return panel.append(
+      section('Frame, or zweibein', checkbox('frame', 'show', 'Show the frame'), help(app.scene.path.kind === 'bracket' ? 'The loop of moves on the tab above says how the frame goes.' : 'The sphere takes the frame along. All frames on a sphere are the rotations of a single one: the three vectors <b>e</b><sub>1</sub>, <b>e</b><sub>2</sub> and <b>n</b> are the columns of a rotation matrix.'),
+        app.scene.path.kind === 'rotation' && [slider('frame', 'angle', 'Turned by, in degrees', { min: -180, max: 180, step: 1 }), slider('frame', 'copies', 'Frames left behind', { min: 0, max: 60, step: 1 })]));
     const motion = () => { const { model } = app;  return f.show && model.length > 0 ? model.path.motion(model.here.s, f.kind, f.angle * RAD, f.turn * RAD) : null; };
     const split = isSplit(app.scene), part = (which, k) => () => motion()?.[which][k] ?? NaN, axes = f.kind === 'frenet' ? ['T', 'N', 'B'] : ['e</b><sub>1</sub><b>', 'e</b><sub>2</sub><b>', 'n'];
     const reading = { parallel: 'It does not turn around the normal: that is what parallel means here. It still tips over with the surface.', darboux: 'Around <b>n</b> it turns by the geodesic curvature <i>κ</i><sub>g</sub>, around <b>e</b><sub>2</sub> by the normal curvature <i>κ</i><sub>n</sub>, and around <b>e</b><sub>1</sub> by −<i>τ</i><sub>g</sub>, the geodesic torsion.', turning: 'Around <b>n</b> it always turns at the same rate.', coordinate: 'How it turns around <b>n</b> is the spin connection of these coordinates, along this line.', principal: 'It turns around <b>n</b> as the principal directions do.', frenet: 'Around <b>B</b> it turns by the curvature of the line, and around <b>T</b> by its torsion.' }[f.kind];
@@ -248,12 +293,12 @@ export function panels(app) {
       if (scene.path.kind !== 'none') {
         const rate = (key) => now(({ path, here }) => { const r = path.rates, a = r[here.index], b = r[Math.min(here.index + 1, r.length - 1)], f = b.s > a.s ? (here.s - a.s) / (b.s - a.s) : 0;  return a[key] + f * (b[key] - a[key]); });
         panel.append(plain('Line at the point', metrics(app, [['Geodesic curvature <i>κ</i><sub>g</sub>', rate('geodesic')], ['Normal curvature <i>κ</i><sub>n</sub>', rate('normal')], ['Geodesic torsion <i>τ</i><sub>g</sub>', rate('torsion')]]), help('<i>κ</i><sub>g</sub> is what a being on the surface can feel, and is 0 for a geodesic. <i>κ</i><sub>n</sub> is forced by the surface.')),
-          plain('Gauss and Bonnet', metrics(app, [
+          ...(isGiven(scene) ? [] : [plain('Gauss and Bonnet', metrics(app, [
             ['Turning of the line, ∫<i>κ</i><sub>g</sub> d<i>s</i>', now((m) => (m.closing?.turning ? degrees(m.closing.turning.smooth) : 'not closed'))], ['Turning at the corners', now((m) => (m.closing?.turning ? degrees(m.closing.turning.corners) : '—'))],
             ['∫<i>K</i> d<i>A</i> inside', now((m) => (m.closing?.inside ? degrees(m.closing.inside.curvature) : '—'))],
             ['Sum', now((m) => (m.closing?.inside && m.closing.turning ? degrees(m.closing.inside.curvature + m.closing.turning.smooth + m.closing.turning.corners) : '—'))],
             ['Holonomy', now((m) => (m.closing && !m.closing.reversed ? degrees(m.closing.angle) : '—'))],
-          ]), help('For a line around a piece without holes, the sum is 360°.')));
+          ]), help('For a line around a piece without holes, the sum is 360°.'))]));
       }
     }
     for (const [, spec] of graphsFor(scene)) {
@@ -282,7 +327,7 @@ export function panels(app) {
     const group = (title, about, ...children) => h('section', { class: 'panel-section' }, h('h2', {}, title), h('p', { class: 'panel-section__desc' }, about), rows(...children));
     panel.append(
       group('Picture', 'What is on screen, as a PNG file. The large one has three times as many pixels in each direction, for print.', button('Save picture', () => app.savePicture()), button('Large picture', () => app.savePicture(3))),
-      group('Table', curve ? 'In CSV format: the points of the curve, both frames, curvature and torsion.' : 'In CSV format: the points of the line, its tangents and normals, the vector that is carried along, and all curvatures.', button(curve ? 'Curve' : 'Line', () => app.saveLine())),
+      group('Table', curve ? 'In CSV format: the points of the curve, both frames, curvature and torsion.' : `In CSV format: the points of the line, its tangents and normals, ${isGiven(scene) ? 'the first axis of the frame' : 'the vector that is carried along'}, and all curvatures.`, button(curve ? 'Curve' : 'Line', () => app.saveLine())),
       group('For other programs', `The ${curve ? 'curve as a thin tube' : 'surface'}, as a Wavefront OBJ file. Blender, ParaView and MeshLab can read it.`, button(curve ? 'Tube (OBJ)' : 'Surface (OBJ)', () => app.saveObj())),
       group('To do it yourself', `A Python script that finds ${curve ? 'curvature and torsion' : 'the metric, the Christoffel symbols and the curvatures of this surface, and a geodesic from the present point'}. It needs SymPy and SciPy.`, button('Script (Python)', () => app.saveScript())),
       message, input,
@@ -312,13 +357,13 @@ export function panels(app) {
       h('ul', {}, ...[
         '<b>Drag the point</b> to move it, and the tip of the <b>dark arrow</b> to turn the direction of the line.',
         '<b>Drag the orange point</b> along the line. Run does the same.',
-        '<b>Drag the tip</b> of the orange vector or of <b>e</b><sub>1</sub> to turn them.',
+        '<b>Drag the tip</b> of the orange vector, of <b>e</b><sub>1</sub>, or of the axis of a sphere to turn them.',
         '<b>Drag next to them</b> to turn the picture, <b>wheel</b> or right button to zoom, <b>Shift + drag</b> to move it.',
         'The tools at the right <b>shoot a geodesic</b>, <b>draw a line</b>, or make a <b>triangle</b>.',
       ].map((text) => rich('li', text))),
       rich('p', 'Keys: space runs or pauses, L looks at the point, 0 shows everything.'),
       h('h3', {}, 'Colours'),
-      rich('ul', '<li><b>Blue</b>: the basis that comes from the coordinates; on a curve, the frame of Frenet and Serret.</li><li><b>Green</b>: the frame, or the parallel frame of a curve.</li><li><b>Orange</b>: what is carried along.</li><li><b>Dark</b>: the line and the normal.</li>'),
+      rich('ul', '<li><b>Blue</b>: the basis that comes from the coordinates; on a curve, the frame of Frenet and Serret.</li><li><b>Green</b>: the frame, or the parallel frame of a curve.</li><li><b>Orange</b>: what is carried along.</li><li><b>Purple</b>: turns, and the axes around which something turns.</li><li><b>Dark</b>: the line and the normal.</li>'),
       h('h3', {}, 'Signs'),
       rich('p', 'A sphere with its normal outwards has positive curvatures, <i>b</i><sub>ij</sub> = −<b>n</b> · ∂<sub>i</sub>∂<sub>j</sub><b>r</b>. Many books choose the opposite sign. <i>K</i> is the same for both.')));
     panel.append(sources('Books and reviews', ['docarmo', 'needham', 'kamien2002', 'deserno2015']));

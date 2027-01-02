@@ -3,7 +3,8 @@
 // The colours have a meaning: blue is the basis of the coordinates (or the frame of Frenet and Serret on a curve), green
 // is the frame, orange is what is carried along, and dark is the line itself and the normal.
 
-import { add, along, cross, dot, mix, norm, scale, turn, unit } from '../math/vec.js';
+import { axesOf } from '../math/rotation.js';
+import { add, along, cross, distance, dot, mix, norm, scale, turn, unit } from '../math/vec.js';
 import { Curve } from '../math/curve.js';
 import { Surface, onPlane } from '../math/surface.js';
 import { Model } from '../model.js';
@@ -80,7 +81,9 @@ export class Picture {
     if (point.paraboloid) this.#paraboloid(p);
     this.#circles(p);
 
-    if (model.lift) this.#bundle(p);
+    if (model.turning) this.#turning(p);
+    else if (model.line.legs) this.#moves(p);
+    else if (model.lift) this.#bundle(p);
     else if (frame.show) {
       const e = model.frame(this.scene), space = frame.kind === 'frenet', names = space ? [['T'], ['N'], ['B']] : [['e', '1'], ['e', '2'], ['n']];
       for (const q of model.places(this.scene, frame.copies)) (model.frame(this.scene, q) ?? []).slice(0, space ? 3 : 2).forEach((x) => this.solid.arrow(q.r, scale(x, 0.5 * this.unit), 0.6 * this.thick, theme.framePale, 8));
@@ -94,6 +97,57 @@ export class Picture {
     }
     if (transport.vector) this.#carried(here, line);
     if (transport.rolled && line.length > 0) this.#rolled(here, line);
+  }
+
+  /** A loop of four moves of a frame, and at its end what is left over: a shift, and a turn */
+  #moves({ r }) {
+    const { model, scene, theme } = this, { line: { legs, first, last } } = model, { frame, path } = scene, long = 0.85 * this.unit, swing = path.swing * RAD, up = (r_, n) => along(r_, n, 0.004 * model.size);
+    const passed = model.passedLegs(scene), done = path.position > 0.9995, small = (q, e1, n) => [e1, cross(n, e1)].forEach((x) => this.solid.arrow(q, scale(x, min(0.55 * this.unit, 0.7 * path.side)), 0.6 * this.thick, theme.framePale, 8));
+    for (const { move, sign, at, aside, end: { n, e1 } } of legs) {
+      const name = [`${sign < 0 ? '−' : ''}${move[0]}`, move[1] ?? ''], from = sign > 0 ? turn(e1, n, -swing) : e1;
+      if (move === 'V') this.lines.add(arc(up(at, n), 0.42 * this.unit, from, cross(n, from), swing, 24), theme.principal, 2.4);
+      if (path.side > 0.8 * this.unit) this.word(move === 'V' ? along(at, turn(from, n, swing / 2), 0.6 * this.unit) : along(at, aside, 0.24 * this.unit), name, { slanted: true });
+    }
+    if (!frame.show) return;
+    if (path.position > 1e-6) [first.e1, cross(first.n, first.e1)].forEach((x) => this.solid.arrow(first.r, scale(x, long), 0.7 * this.thick, theme.framePale));
+    for (const { end } of passed.slice(0, 3)) small(end.r, end.e1, end.n);
+    if (done) {
+      const [x, y, angle] = model.left(scene), points = (n1) => Array.from({ length: n1 + 1 }, (_, k) => turn(first.e1, first.n, (k / n1) * angle)), at = up(first.r, first.n);
+      if (Math.hypot(x, y) > 0.05 * this.unit) this.solid.arrow(first.r, add(last.r, scale(first.r, -1)), 1.25 * this.thick, theme.carried);
+      if (abs(angle) > 0.02) {
+        this.glass.band(points(24).map((d) => along(at, d, 0.12 * long)), points(24).map((d) => along(at, d, 0.62 * long)), fade(theme.principal, 0.4));
+        this.lines.add(points(24).map((d) => along(at, d, 0.62 * long)), theme.principal, 2.6);
+        if (path.moves === 'h1h2') this.word(along(at, turn(first.e1, first.n, max(angle, 0) + Math.PI / 6), 1.05 * long), [`${(angle / RAD).toFixed(1).replace('-', '−')}°`], { upright: true });
+      }
+    }
+    model.frame(scene).slice(0, 2).forEach((e, i) => this.#arrow(r, scale(e, long), theme.frame, ['e', '12'[i]]));
+  }
+
+  /** A sphere that turns: the axis, the velocity of every point, and the frame that is taken along */
+  #turning(p) {
+    const { model, scene: { rotation, frame, path }, scene, theme } = this, { turning, other, state, size } = model, { motion } = turning, long = 0.85 * this.unit, active = state.part?.which ?? 0;
+    const two = rotation.kind === 'two', axes = motion.axes ?? axesOf(rotation), shown = rotation.kind === 'loop' && distance(...axes) < 1e-6 ? axes.slice(0, 1) : axes;
+    shown.forEach((a, i) => {
+      this.#arrow(scale(a, -1.18 * size), scale(a, 2.48 * size), !two || i === active ? theme.principal : theme.principalPale, shown.length > 1 && ['ab'[i]], 1.1 * this.thick);
+      if (!i || two) this.handle(i ? 'axis2' : 'axis', scale(a, 1.3 * size), 'Turn the axis');
+    });
+    const rate = scale(state.rate, 1 / (motion.axes ? 4 * Math.PI : norm(state.rate) || 1));
+    if (rotation.field) for (let k = 0, n1 = 110; k < n1; k++) {        // points at about equal distances
+      const z = 1 - (2 * k + 1) / n1, angle = k * Math.PI * (3 - sqrt(5)), s = sqrt(1 - z * z), r = [s * cos(angle), s * sin(angle), z], v = cross(rate, r);
+      if (norm(v) > 0.06) this.solid.arrow(scale(r, 1.004 * size), scale(v, 0.24 * size), 0.55 * this.thick, theme.principalPale, 8);
+    }
+    const draw = (q, e, colour, names) => e.forEach((x, i) => (names ? this.#arrow(q, scale(x, long), colour, names[i]) : this.solid.arrow(q, scale(x, 0.8 * long), 0.7 * this.thick, colour)));
+    if (other && path.position > 0.9995) {
+      const { samples } = other, at = other.at(1);
+      this.lines.add(samples.map((q) => q.r), theme.space, 1.8);
+      if (frame.show) draw(samples.at(-1).r, other.frame(at.g, frame.angle * RAD), theme.space);
+    }
+    if (!frame.show) return;
+    if (path.position > 1e-6) draw(model.base.r, turning.frame([1, 0, 0, 0], frame.angle * RAD), theme.framePale);
+    for (const q of model.places(scene, frame.copies).slice(1)) turning.frame(q.g, frame.angle * RAD).slice(0, 2).forEach((x) => this.solid.arrow(q.r, scale(x, 0.5 * this.unit), 0.6 * this.thick, theme.framePale, 8));
+    const e = model.frame(scene);
+    draw(p.r, e, theme.frame, [['e', '1'], ['e', '2'], ['n']]);
+    this.handle('frame', along(p.r, e[0], long), 'Turn the frame', p.r);
   }
 
   /** A frame that moves along the line, and next to it the first frame, only carried along. The angle between the two is what the

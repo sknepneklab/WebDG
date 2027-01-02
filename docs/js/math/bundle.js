@@ -13,13 +13,17 @@ import { angleBetween, cross, nearest, turn } from './vec.js';
 const { PI, abs } = Math;
 const EASY = (f) => f * f * (3 - 2 * f);
 
+/** How long a turn on the spot takes, as a length */
+export const turnTime = (surface, angle) => 0.4 * surface.size * abs(angle);
+
 export class Lift {
   /** path: a Path; kind: see FRAMES, but not frenet, which is not tangent to the surface; whole: how far a frame of the kind
-   *  'turning' turns along the line; steps: go horizontally and vertically in turn, this many times. 0: both at once */
-  constructor(path, kind, { whole = 0, steps = 0 } = {}) {
+   *  'turning' turns along the line; given: for the kind 'given', how far the frame has turned at every sample; steps: go
+   *  horizontally and vertically in turn, this many times. 0: both at once */
+  constructor(path, kind, { whole = 0, steps = 0, given = [] } = {}) {
     const { samples: p } = path;
     this.path = path;
-    const angles = { parallel: () => p.map(() => 0), darboux: () => p.map((q) => q.heading), turning: () => p.map((q) => (whole * q.s) / path.length), coordinate: () => this.section, principal: () => this.#follow((at) => at.d1, PI) }[kind]();
+    const angles = { given: () => given, parallel: () => p.map(() => 0), darboux: () => p.map((q) => q.heading), turning: () => p.map((q) => (whole * q.s) / path.length), coordinate: () => this.section, principal: () => this.#follow((at) => at.d1, PI) }[kind]();
     this.start = angles[0];
     this.angles = angles.map((a) => a - this.start);
     // At the end of a closed line with corners, the tangent has one more corner to turn.
@@ -45,7 +49,7 @@ export class Lift {
     const { path: { samples: p, length, surface }, angles } = this, pieces = [], add = (part, s, angle, range) => {
       if (part === 'vertical' && abs(angle[1] - angle[0]) < 1e-6) return;
       const begin = pieces.length ? pieces.at(-1).begin + pieces.at(-1).cost : 0;
-      pieces.push({ part, s, angle, range, begin, cost: part === 'vertical' ? 0.4 * surface.size * abs(angle[1] - angle[0]) : s[1] - s[0] });
+      pieces.push({ part, s, angle, range, begin, cost: part === 'vertical' ? turnTime(surface, angle[1] - angle[0]) : s[1] - s[0] });
     };
     if (steps) {
       for (let k = 0; k < steps; k++) {

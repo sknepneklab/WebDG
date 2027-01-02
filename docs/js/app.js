@@ -7,9 +7,10 @@
 import { EXAMPLES } from '../examples/index.js';
 import { curveTable, objFile, pathTable, script, tubeOf } from './export.js';
 import { carry } from './math/paths.js';
+import { angleOfTurn, inBall, pathInBall } from './math/rotation.js';
 import { distance, dot, flatten, norm, principal, sub, unit } from './math/vec.js';
 import { Model } from './model.js';
-import { COLOURS, FORMAT, LINES, VERSION, clone, defaultScene, entryOf, isCurve, isSplit, readScene, usualShape } from './scene.js';
+import { COLOURS, FORMAT, LINES, VERSION, clone, defaultScene, entryOf, isCurve, isGiven, isSplit, readScene, usualShape } from './scene.js';
 import { $, download, format, h } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { drawLegends } from './ui/legend.js';
@@ -77,13 +78,14 @@ export class App {
 
   setRunning(running) {
     this.running = running;
+    this.gliding = null;
     this.last = this.fps = undefined;
     this.emit('running');
     this.viewer.invalidate();
   }
 
   run() {
-    if (!(this.length > 0)) return this.notice('There is no line to move along. Choose one on the Line tab.', true);
+    if (!(this.viewer.ready && this.model.time > 0)) return this.notice('There is no line to move along. Choose one on the Line tab.', true);
     this.notice(null);
     if (this.scene.path.position >= 1) this.goTo(0);
     this.setRunning(true);
@@ -111,6 +113,7 @@ export class App {
 
   /** Called before every picture. */
   tick(now) {
+    if (this.gliding) this.#glide(now);
     if (!this.running) return;
     if (this.last) this.fps = this.fps > 0 ? 0.95 * this.fps + 50 / Math.max(1, now - this.last) : 1000 / Math.max(1, now - this.last);
     const { path } = this.scene, passed = Math.min(0.1, (now - (this.last ?? now)) / 1000), next = path.position + (passed * path.speed * 0.8 * this.model.size) / this.model.time;
@@ -123,8 +126,40 @@ export class App {
     if (text) this.notice(text);
   }
 
+  /** Let settings of the line change by themselves. ways: { 'path.side': [from, to], ... } */
+  glide(ways, seconds = 4) {
+    this.setRunning(false);
+    this.gliding = { ways, seconds, begin: null };
+    this.viewer.invalidate();
+  }
+
+  #glide(now) {
+    const { gliding } = this, f = Math.min(1, (now - (gliding.begin ??= now)) / (1000 * gliding.seconds)), smooth = f * f * (3 - 2 * f);
+    for (const [path, [from, to]] of Object.entries(gliding.ways)) {
+      const [group, key] = path.split('.');
+      this.scene[group][key] = f < 1 ? from + smooth * (to - from) : to;
+    }
+    if (f === 1) this.gliding = null;
+    this.trace(true);
+  }
+
+  /** What there is to say after a loop of moves, or after the sphere has turned */
+  #given() {
+    const { model, scene } = this, degrees = (x) => `${format(x / RAD, 4)}°`;
+    if (model.line.legs) {
+      const [x, y, angle] = model.left(scene), shift = Math.hypot(x, y), same = shift < 1e-6 * model.size && Math.abs(angle) < 1e-6;
+      return same ? 'Nothing is left over: this is the first frame again.' : `The moves are undone, but the frame is not back. It is shifted by ${format(x)} along e₁ and ${format(y)} along e₂, and it is turned by ${degrees(angle)}.`;
+    }
+    const { g } = model.state, turned = angleOfTurn(g), whole = turned < 1e-6, { crossings } = pathInBall(model.turning.motion), axis = (q) => `(${inBall(q).map((x) => format(Math.abs(x) < 1e-9 ? 0 : x / (angleOfTurn(q) || 1), 2)).join(', ')})`;
+    if (model.other) return whole ? '' : `Together, this is one turn by ${degrees(turned)} around the axis ${axis(g)}. In the other order, the turn is ${degrees(angleOfTurn(model.other.motion.at(1).g))} around ${axis(model.other.motion.at(1).g)}. The two ends differ by a turn of ${degrees(model.difference)}.`;
+    if (!whole) return '';
+    if (!crossings) return 'Every point is back. In the ball, the way stayed inside all the time, so it can be pulled together to a point.';
+    return `Every point is back. In the ball, the way went ${crossings === 1 ? 'once' : crossings === 2 ? 'twice' : `${crossings} times`} through the surface. ${crossings % 2 ? 'This is an odd number, so it cannot be pulled together to a point.' : 'This is an even number, so it can be pulled together to a point.'}`;
+  }
+
   /** What there is to say at the end of the line */
   #result() {
+    if (isGiven(this.scene)) return this.#given();
     const { model, scene } = this, c = model.closing, degrees = (x) => `${format(x / RAD, 4)}°`;
     if (!c || !(scene.transport.vector || scene.frame.show)) return '';
     if (c.reversed) return 'The line is closed, but the normal has come back upside down. This surface has only one side.';
@@ -156,6 +191,7 @@ export class App {
   change(group, key, value) {
     if (this.scene[group][key] === value) return FORMULAS.includes(key) && this.notice(null);
     const old = clone(this.scene);
+    this.gliding = null;
     this.scene[group][key] = value;
     if (group === 'view') {
       if (['surface', 'fog', 'spin', 'hidden', 'labels'].includes(key)) this.viewer.invalidate();
@@ -176,7 +212,8 @@ export class App {
     else if (group === 'path' && !['speed', 'repeat'].includes(key)) {
       if (key === 'kind') this.#useLine(value);
       this.trace();
-    } else if (group === 'frame') this.#useFrame(key);
+    } else if (group === 'rotation') this.trace();
+    else if (group === 'frame') this.#useFrame(key);
     else this.viewer[key === 'thickness' ? 'repaint' : 'refresh']();
     if (typeof value !== 'number') this.sidebar.renderPanel();
   }
@@ -198,18 +235,24 @@ export class App {
     const { scene } = this, entry = entryOf(scene), kind = scene.system.kind;
     scene.shape = usualShape(scene);
     if (entry.start) [scene.point.u, scene.point.v, scene.point.angle] = entry.start;
-    if (['triangle', 'shortest', 'drawn'].includes(scene.path.kind)) scene.path.kind = 'geodesic';
+    if (['triangle', 'shortest', 'drawn'].includes(scene.path.kind) || (scene.path.kind === 'rotation' && scene.system.surface !== 'sphere')) scene.path.kind = 'geodesic';
     scene.path.position = 0;
     if (!COLOURS[kind].includes(scene.view.colour)) scene.view.colour = 'plain';
-    scene.view.graph = 'none';
+    if (!isGiven(scene)) scene.view.graph = 'none';
     if (kind === 'curve' && this.tool !== this.tools[0]) this.useTool(this.tools[0]);
     this.setRunning(false);
   }
 
   /** Some lines need more points. Put them somewhere sensible. */
   #useLine(kind) {
-    const { scene: { path }, model } = this, { surface } = model;
+    const { scene: { path }, scene, model } = this, { surface } = model;
     path.position = Math.min(path.position, 1);
+    if (isGiven(scene)) {                                     // these are about the frame, and each has its own graph
+      scene.frame.show = true;
+      scene.transport.vector = scene.transport.rolled = false;
+      scene.view.graph = kind === 'rotation' ? 'ball' : 'left';
+      this.emit('graph');
+    }
     if (!surface || !['triangle', 'shortest'].includes(kind)) return;
     const near = (angle, far) => model.around(angle, far * surface.size);
     if (kind === 'triangle' && path.corners.length !== 4) path.corners = [near(0, 0.9), near(60, 0.9)].flat();
@@ -281,8 +324,9 @@ export class App {
     this.sidebar.renderPanel();
   }
 
-  /** One of the buttons in the guide. set changes settings, run does anything else, look turns the picture, start: move along the line. */
-  attempt({ set = {}, run, look, start = false }) {
+  /** One of the buttons in the guide. set changes settings, run does anything else, look turns the picture, start: move along the line,
+   *  glide: let settings change by themselves, see there. */
+  attempt({ set = {}, run, look, start = false, glide, seconds }) {
     const old = this.scene;
     this.setRunning(false);
     const done = this.try(() => {
@@ -311,6 +355,7 @@ export class App {
     if (look) this.viewer.lookFrom(look);
     run?.(this);
     if (done && start) this.run();
+    if (done && glide) this.glide(glide, seconds);
     this.sidebar.renderPanel();
   }
 
@@ -319,6 +364,7 @@ export class App {
   /** Take hold of something in the picture. handle: from the viewer */
   hold(handle) {
     this.held = { ...handle, position: this.scene.path.position };
+    this.gliding = null;
     if (handle.id !== 'here') this.notice(null);
     $('overlayCanvas').classList.add('is-holding');
   }
@@ -338,6 +384,12 @@ export class App {
         const t = plane(model.base.r, model.base.n);
         if (!t) return;
         scene.point.angle = +model.angle(t).toFixed(2);
+        return this.trace(true);
+      }
+      case 'axis': case 'axis2': {
+        const { r } = viewer.picture.handles.find((x) => x.id === held.id) ?? held, a = viewer.onSphere(p.sx, p.sy, norm(r), r), two = held.id === 'axis2' ? '2' : '';
+        scene.rotation[`theta${two}`] = +(Math.acos(Math.max(-1, Math.min(1, a[2]))) / RAD).toFixed(1);
+        scene.rotation[`phi${two}`] = +(((Math.atan2(a[1], a[0]) / RAD) + 360) % 360).toFixed(1);
         return this.trace(true);
       }
       case 'vector': {

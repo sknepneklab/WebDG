@@ -3,18 +3,19 @@
 import { Curve } from './math/curve.js';
 import { isFunction, words } from './math/formula.js';
 import { cross } from './math/vec.js';
-import { definitionOf, entryOf, isCurve } from './scene.js';
+import { definitionOf, entryOf, isCurve, isGiven } from './scene.js';
 import { Solid } from './view/shapes.js';
 
 const xyz = (name) => ['x', 'y', 'z'].map((k) => `${name}_${k}`);
 const digits = (row) => row.map((x) => (typeof x === 'number' ? +x.toPrecision(9) : x));
 
-/** The line on the surface with its normals, curvatures and the vector that is carried along */
+/** The line on the surface with its normals, curvatures and the vector that is carried along. Moves and turns have the first axis of their frame instead. */
 export function pathTable(model, scene) {
-  const { samples, rates } = model.path;
+  const { samples, rates } = model.path, { turning } = model, own = isGiven(scene);
+  const vector = (p, k) => (!own ? model.vector(scene, p) : model.frame(scene, turning ? { g: turning.motion.at(turning.times[k]).g } : p)[0]);
   return {
-    names: ['s', 'u', 'v', 'x', 'y', 'z', ...xyz('tangent'), ...xyz('normal'), ...xyz('vector'), 'geodesic_curvature', 'normal_curvature', 'geodesic_torsion', 'gaussian_curvature', 'mean_curvature'],
-    rows: samples.map((p, k) => digits([p.s, ...p.q, ...p.r, ...p.T, ...p.n, ...model.vector(scene, p), rates[k].geodesic, rates[k].normal, rates[k].torsion, rates[k].K, rates[k].H])),
+    names: ['s', 'u', 'v', 'x', 'y', 'z', ...xyz('tangent'), ...xyz('normal'), ...xyz(own ? 'e1' : 'vector'), 'geodesic_curvature', 'normal_curvature', 'geodesic_torsion', 'gaussian_curvature', 'mean_curvature'],
+    rows: samples.map((p, k) => digits([p.s, ...p.q, ...p.r, ...p.T, ...p.n, ...vector(p, k), rates[k].geodesic, rates[k].normal, rates[k].torsion, rates[k].K, rates[k].H])),
   };
 }
 

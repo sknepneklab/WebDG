@@ -3,6 +3,7 @@
 // WebGL draws everything that has a place in space. A 2D canvas above it holds the names of the arrows and whatever the
 // current tool wants to show. Much of this is copied from WebShell.
 
+import { apply } from '../math/rotation.js';
 import { dot, distance, sub, unit } from '../math/vec.js';
 import { Camera, VIEWS } from './camera.js';
 import { ColourScale, QUANTITIES, fade, pack } from './colour.js';
@@ -52,7 +53,7 @@ export class Viewer {
     const mix = (a, b, f) => a.map((v, k) => Math.round(v + f * (b[k] - v))), pale = (c) => pack(...mix(c, paper, 0.38));
     this.theme = {
       paperParts: paper.map((v) => v / 255), skin: pack(...skin), net: pack(...mix(skin, ink, this.dark ? 0.34 : 0.32)), over: pack(...mix(paper, ink, this.dark ? 0.18 : 0.6)), rim: pack(...mix(skin, ink, 0.8)),
-      basis: pack(...basis), basisPale: pale(basis), frame: pack(...frame), framePale: pale(frame), carried: pack(...carried), carriedPale: pale(carried), principal: pack(...principal),
+      basis: pack(...basis), basisPale: pale(basis), frame: pack(...frame), framePale: pale(frame), carried: pack(...carried), carriedPale: pale(carried), principal: pack(...principal), principalPale: pale(principal),
       normal: pack(...ink), line: pack(...ink), lineRest: pack(...mix(ink, skin, 0.4)), lineFaint: pack(...mix(ink, skin, 0.55)), space: pack(...mix(ink, paper, 0.5)), plane: pack(...mix(basis, ink, 0.25)), point: pack(...ink), moving: pack(...ember),
       ink: (a) => text(ink, a), ember: (a) => text(ember, a), paper: (a) => text(paper, a),
     };
@@ -211,7 +212,7 @@ export class Viewer {
     painter.begin({ camera, paper: this.theme.paperParts, fog: [0.85 * view.fog, size], reach: 3.2 * size + aside });
     painter.drawBalls(this.balls);
     painter.drawMesh('solid');
-    for (const g of this.net) painter.drawLines(g, { width: width(g.width), lift: 0.003 * size });
+    for (const g of this.#turnedNet()) painter.drawLines(g, { width: width(g.width), lift: 0.003 * size });
     for (const g of this.strokes) painter.drawLines(g, { width: width(g.width), lift: 0.006 * size });
     painter.drawMesh('skin', { opacity: model.curve ? 1 : view.surface, sides: true });
     painter.drawMesh('glass', { glass: true });
@@ -224,6 +225,18 @@ export class Viewer {
     this.#drawHandle();
     this.app.paint(ink, this);
     this.app.emit('coloured');
+  }
+
+  /** The lines on a sphere that turns go with it. */
+  #turnedNet() {
+    const { model, net } = this;
+    if (!model.turning || !this.app.scene.rotation.globe) return net;
+    const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => apply(model.state.g, v)), turned = (list) => {
+      const out = new Float32Array(list.length);
+      for (let k = 0; k < list.length; k += 3) for (let i = 0; i < 3; i++) out[k + i] = list[k] * axes[0][i] + list[k + 1] * axes[1][i] + list[k + 2] * axes[2][i];
+      return out;
+    };
+    return net.map((g) => ({ ...g, a: turned(g.a), b: turned(g.b) }));
   }
 
   font(size, style = '') { return `${style} ${size}px ${getComputedStyle(document.documentElement).getPropertyValue(style ? '--font-display' : '--font-sans')}`; }
@@ -255,14 +268,14 @@ export class Viewer {
     ink.textBaseline = 'middle';
     ink.lineJoin = 'round';
     ink.lineWidth = 4;
-    for (const { r, name: [letter, below = '', above = ''], upright } of this.picture.words) {
+    for (const { r, name: [letter, below = '', above = ''], upright, slanted } of this.picture.words) {
       const [x, y0, , s] = camera.toScreen(...r);
       if (!(s > 0)) continue;
       let y = y0;
       for (let round = 0; round < 3; round++) for (const p of placed) if (Math.abs(p.x - x) < 22 && Math.abs(p.y - y) < 16) y = p.y + (y0 >= p.y ? 16 : -16);
       placed.push({ x, y });
       ink.globalAlpha = this.isHidden(r) ? 0.45 : 1;
-      const big = upright ? this.font(14).replace(' ', '600 ') : this.font(18, 'kκ'.includes(letter) ? 'italic' : 'bold'), small = this.font(12, 'italic');
+      const big = upright ? this.font(14).replace(' ', '600 ') : this.font(18, slanted || 'kκ'.includes(letter) ? 'italic' : 'bold'), small = this.font(12, 'italic');
       ink.font = big;
       ink.textAlign = 'left';
       const w = ink.measureText(letter).width, at = x - w / 2;
@@ -368,6 +381,13 @@ export class Viewer {
     if (Math.abs(slope) < 0.03) return null;                 // seen from the side
     const way = dot(sub(r, from), n) / slope;
     return way > 0 ? from.map((x, k) => x + way * d[k]) : null;
+  }
+
+  /** The direction from the origin to the place under the pointer on a sphere with the radius R. near: take the side on which this point is */
+  onSphere(sx, sy, R, near) {
+    const [from, d] = this.camera.ray(sx, sy), middle = from.map((x, k) => x - dot(from, d) * d[k]), rest = R * R - dot(middle, middle);
+    if (rest <= 0) return unit(middle);                      // beside the sphere: its rim
+    return [-1, 1].map((side) => middle.map((x, k) => x + side * Math.sqrt(rest) * d[k])).sort((a, b) => distance(a, near) - distance(b, near)).map(unit)[0];
   }
 
   /** The nearest thing that can be dragged, within a few pixels */

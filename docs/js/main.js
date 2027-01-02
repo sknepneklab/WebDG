@@ -52,7 +52,7 @@ function topBar(app) {
 }
 
 function statusBar(app) {
-  const frames = ['Frames/s', () => (app.running && Number.isFinite(app.fps) ? app.fps.toFixed(0) : '—')], way = ['Way', ({ here, length }) => (length > 0 ? `${format(here.s)} of ${format(length)}` : '—')];
+  const frames = ['Frames/s', () => (app.running && Number.isFinite(app.fps) ? app.fps.toFixed(0) : '—')], way = ['Way', ({ here, length, size }) => (length > 1e-6 * size ? `${format(here.s)} of ${format(length)}` : '—')];
   const surface = [
     ['Point <i>u</i>, <i>v</i>', ({ here }) => here.q.map((x) => format(x)).join(', ')], ['Gaussian <i>K</i>', ({ local }) => format(local.K)], ['Mean <i>H</i>', ({ local }) => format(local.H)],
     ['<i>k</i>₁, <i>k</i>₂', ({ local }) => `${format(local.k1)}, ${format(local.k2)}`], way, ['Holonomy', ({ closing }) => (closing && closing.angle !== null ? `${format((180 / Math.PI) * closing.angle, 4)}°` : '—')], frames];
@@ -100,7 +100,7 @@ function overPicture(app) {
     updateLegends(app);
   };
   app.on('coloured', () => {
-    const { view, point, frame, transport, curve, system } = app.scene, key = [Object.values(system), Object.values(point).filter((x) => typeof x !== 'number'), frame.show, frame.kind, frame.split, transport.vector, transport.space, transport.rolled, Object.values(curve), view.colour, view.map, view.background, app.viewer.dark].join('|');
+    const { view, point, path, rotation, frame, transport, curve, system } = app.scene, key = [Object.values(system), Object.values(point).filter((x) => typeof x !== 'number'), frame.show, frame.kind, frame.split, path.kind, path.moves, rotation.kind, rotation.field, transport.vector, transport.space, transport.rolled, Object.values(curve), view.colour, view.map, view.background, app.viewer.dark].join('|');
     clearTimeout(later);
     if (key !== known || performance.now() - last > 200) legends();
     else later = setTimeout(legends, 200);

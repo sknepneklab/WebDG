@@ -17,7 +17,7 @@ part() {                                       # name of the test file and of a 
 export -f part
 result=0
 {
-  for group in formulas edges curvature geodesics transport frames bundle circles triangles lines; do echo "surfaces $group"; done
+  for group in formulas edges curvature geodesics transport frames bundle brackets rotations circles triangles lines; do echo "surfaces $group"; done
   for group in helix equations closed natural straight; do echo "curves $group"; done
   for group in scenes everything examples claims exports; do echo "page $group"; done
 } | xargs -n 2 -P "${JOBS:-6}" bash -c 'part "$0" "$1"' || result=1

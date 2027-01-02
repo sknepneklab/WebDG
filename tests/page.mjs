@@ -7,10 +7,12 @@ import { EXAMPLES } from '../docs/examples/index.js';
 import { curveTable, objFile, pathTable, script, tubeOf } from '../docs/js/export.js';
 import { SURFACES } from '../docs/js/math/surfaces.js';
 import { CURVES } from '../docs/js/math/curves.js';
-import { cross, dot, norm } from '../docs/js/math/vec.js';
+import { cross, distance, dot, norm } from '../docs/js/math/vec.js';
 import { Model } from '../docs/js/model.js';
 import { REFERENCES } from '../docs/js/references.js';
-import { COLOURS, FORMAT, FRAMES, LINES, clone, defaultScene, readScene } from '../docs/js/scene.js';
+import { bracketOf } from '../docs/js/math/moves.js';
+import { angleOfTurn, inBall, pathInBall } from '../docs/js/math/rotation.js';
+import { COLOURS, FORMAT, FRAMES, LINES, clone, defaultScene, isGiven, readScene } from '../docs/js/scene.js';
 import { near, ok, refused, runGroups } from './common.mjs';
 
 const { PI, abs, cos, sin } = Math, DEGREE = PI / 180;
@@ -31,13 +33,13 @@ function pressed(old, set = {}) {
   }
   return readScene(next);
 }
-/** The model after a button of an example was pressed, right after the example was opened */
+/** The model after a button of an example was pressed, right after the example was opened. What glides is at its end. */
 function after(id, label) {
   const e = example(id), t = e.guide.sections.flatMap((s) => s.tries ?? []).find((x) => x.label === label);
   if (!t) throw new Error(`${id} has no button “${label}”`);
-  const s = pressed(scene(e.scene), t.set), m = new Model();
+  const s = pressed(scene(e.scene), { ...t.set, ...Object.fromEntries(Object.entries(t.glide ?? {}).map(([path, [, to]]) => [path, to])) }), m = new Model();
   m.make(s);
-  return m;
+  return Object.assign(m, { scene: s });
 }
 const turned = (m) => m.closing.angle / DEGREE, inside = (m) => m.closing.inside.curvature / DEGREE;
 
@@ -53,9 +55,25 @@ runGroups({
     ok(/“x \+”/.test(refused(() => made({ system: { surface: 'height', height: 'x +' } })).replace('x + ', 'x +')), 'a message shows the formula as it was typed');
     for (const kind of Object.keys(LINES)) for (const surface of ['torus', 'bump']) for (const frame of Object.keys(FRAMES)) {
       const [m, q] = made({ system: { surface }, point: { u: 0.7, v: 0.9 }, path: { kind, length: 2, radius: 0.4, corners: [1.2, 0.9, 1, 1.5], target: [1.5, 1.2], drawn: [0.7, 0.9, 1, 1, 1.3, 1.4, 0.9, 1.5], position: 0.5 }, frame: { show: true, kind: frame }, transport: { vector: true } });
+      if (kind === 'rotation') {                               // only a sphere is the same after a turn
+        ok(/Only a sphere/.test(m.problem) && !m.turning, `${surface}, ${kind}: refused, ${m.problem}`);
+        continue;
+      }
       if (kind !== 'asymptotic') ok(!m.problem, `${surface}, ${kind}: ${m.problem}`);
       const e = m.frame(q);
       if (e) for (const i of [0, 1, 2]) for (const j of [0, 1, 2]) near(dot(e[i], e[j]), i === j ? 1 : 0, 1e-9, `${surface}, ${kind}, ${frame}: a right-angled frame`);
+    }
+    // moves and turns bring their own motion of the frame, whatever the settings of other lines are
+    for (const frame of Object.keys(FRAMES)) for (const [path, rotation] of [...['h1h2', 'vh1', 'vh2'].map((moves) => [{ kind: 'bracket', moves, side: 0.5, swing: 50 }, {}]), ...['one', 'two', 'loop'].map((kind) => [{ kind: 'rotation' }, { kind, angle: 100, angle2: 70, theta: 40, phi: 20, theta2: 80, phi2: 130, pull: 0.3 }])]) {
+      const [m, s] = made({ system: { surface: 'sphere' }, point: { u: 1.2, v: 0.9, angle: 25 }, path: { ...path, position: 1 }, rotation, frame: { show: true, kind: frame, angle: 15, split: true } }), F = m.frame(s), here = m.here.r, name = `${path.moves ?? rotation.kind}, ${frame}`;
+      const at = (position) => { s.path.position = position;  m.go(s);  return m.frame(s); };
+      ok(!m.problem && isGiven({ system: {}, path }), `${name}: ${m.problem}`);
+      ok(m.closing === null, `${name}: no holonomy`);
+      near(distance(F[2], m.here.n), 0, 1e-9, `${name}: the third axis is the normal`);
+      if (m.line.last) near(distance(F[0], m.line.last.e1) + distance(here, m.line.last.r), 0, 1e-8, `${name}: the frame in the picture ends where the moves lead`);
+      let last = at(0), far = 0;
+      for (let k = 1; k <= 300; k++) { const next = at(k / 300);  far = Math.max(far, distance(next[0], last[0]));  last = next; }
+      ok(far < 0.15, `${name}: the frame does not jump (${far})`);
     }
   },
 
@@ -117,6 +135,46 @@ runGroups({
     m = after('bundle', 'Around a triangle');
     ok(m.lift.pieces.filter((x) => x.part === 'vertical').length === 3, 'a triangle has three corners');
     near(m.lift.pieces.filter((x) => x.part === 'both').reduce((far, x) => Math.max(far, abs(x.angle[1] - x.angle[0])), 0), 0, 1e-4, 'and its sides are horizontal');
+    // small loops and Lie brackets
+    const rest = (x, each) => x.left(x.scene, each), K = (x) => x.surface.at(...x.q).K;
+    for (const label of ['Go around', 'What is left over', 'Sphere, <i>K</i> = 1']) near(rest(after('brackets', label))[2] / DEGREE, 18.4, 0.05, `${label}: the frame has turned by 18.4°`);
+    const small = (moves, t) => { const x = after('brackets', 'Go around');  return bracketOf(x.surface, x.q, x.T, moves, t, t); };
+    near((Math.hypot(...small('h1h2', 0.05).slice(0, 2)) / Math.hypot(...small('h1h2', 0.1).slice(0, 2))) * 2, 1, 0.05, 'the shift of the first loop is of the order t³');
+    near((small('h1h2', 0.05)[2] - 1) / (small('h1h2', 0.1)[2] - 1), 0.25, 0.05, 'and its turn goes to K t²');
+    m = after('brackets', 'Turn, and along <b>e</b><sub>1</sub>');
+    ok(rest(m)[1] > 2 * abs(rest(m)[0]) && rest(m)[1] > 0.3, 'the second loop shifts the frame along e2');
+    m = after('brackets', 'Turn, and along <b>e</b><sub>2</sub>');
+    ok(-rest(m)[0] > 2 * abs(rest(m)[1]) && rest(m)[0] < -0.3, 'and the third one against e1');
+    for (const [label, limit] of [['Shrink the first loop', [0, 0, 1]], ['Shrink the second loop', [0, 1, 0]]]) rest(after('brackets', label), true).forEach((x, i) => near(x, limit[i], 0.05, `${label}: line ${i + 1} of the graph`));
+    for (const [label, name, value] of [['Sphere, <i>K</i> = 1', 'so(3)', 1], ['Bent sheet, <i>K</i> = 0', 'se(2)', 0], ['Pseudosphere, <i>K</i> = −1', 'sl(2, ℝ)', -1], ['Outside of a torus', null], ['Inside', null]]) {
+      m = after('brackets', label);
+      ok(m.algebra === name, `${label}: ${m.algebra}`);
+      if (value !== undefined) near(K(m), value, 1e-9, `${label}: its curvature`);
+    }
+    near(Math.hypot(...rest(after('brackets', 'Bent sheet, <i>K</i> = 0'))), 0, 1e-9, 'on the bent sheet the first loop closes');
+    ok(rest(after('brackets', 'Pseudosphere, <i>K</i> = −1'))[2] < -0.3 && rest(after('brackets', 'Outside of a torus'))[2] > 0.2 && rest(after('brackets', 'Inside'))[2] < -0.2, 'turned to the left where K > 0, and to the right where K < 0');
+    // the group of rotations
+    const turnOf = (x, t = 1) => x.turning.motion.at(t).g, axisOf = (g) => inBall(g).map((x) => x / angleOfTurn(g)), ways = (x) => pathInBall(x.turning.motion).crossings;
+    for (const [label, angle] of [['Half a turn', 180], ['Another axis', 180], ['A full turn', 0], ['Leave frames behind', 0], ['Two full turns', 0], ['A part of the way', 0], ['Pull it together', 0]]) near(angleOfTurn(turnOf(after('rotations', label))) / DEGREE, angle, 1e-6, `${label}: ends at ${angle}°`);
+    for (const [label, second] of [['First <b>a</b>, then <b>b</b>', 1], ['First <b>b</b>, then <b>a</b>', -1]]) {
+      m = after('rotations', label);
+      near(angleOfTurn(turnOf(m)) / DEGREE, 120, 1e-9, `${label}: one turn by 120°`);
+      near(distance(axisOf(turnOf(m)), [1, second, 1].map((x) => x / Math.sqrt(3))), 0, 1e-9, `${label}: its axis`);
+    }
+    m = after('rotations', 'Two small turns');
+    near(m.difference / DEGREE, 1.74, 0.005, 'two turns by 10° end 1.74° apart');
+    near(m.difference, (10 * DEGREE) ** 2, 2e-4, 'which is 10° times 10°, in radians');
+    near(angleOfTurn(turnOf(after('rotations', 'At 180°'), 0.5)) / DEGREE, 180, 1e-9, 'at 180° the way is at the surface');
+    for (const [label, count] of [['A full turn', 1], ['Two full turns', 2], ['A part of the way', 2], ['Pull it together', 0]]) near(ways(after('rotations', label)), count, 0, `${label}: times through the surface`);
+    near(turnOf(after('rotations', 'A full turn'))[0], -1, 1e-12, 'a turn by 360° is −1 in SU(2)');
+    near(turnOf(after('rotations', 'Two full turns'))[0], 1, 1e-12, 'and one by 720° is 1');
+    m = after('rotations', 'Pull it together');
+    near(Math.max(...[0.1, 0.3, 0.5, 0.9].map((t) => angleOfTurn(turnOf(m, t)))), 0, 1e-9, 'with opposite axes nothing moves');
+    m = after('rotations', 'The point on the axis');
+    ok(m.turning.still && m.length === 0, 'the point on the axis stays');
+    m = after('rotations', 'Leave frames behind');
+    m.scene.path.position = 1;
+    near(m.places(m.scene, m.scene.frame.copies).length, 12, 0, 'twelve frames are left behind');
     // triangles
     const sum = (x) => 180 - (x.closing.turning.corners / DEGREE - 360);
     for (const [label, sign] of [['Outside', 1], ['Inside', -1], ['Sphere', 1], ['Pseudosphere', -1], ['Bent sheet', 0]]) {
@@ -187,6 +245,11 @@ runGroups({
     let [m, s] = made({ ...example('transport').scene });
     const table = pathTable(m, s);
     ok(table.rows.length === m.path.samples.length && table.rows.every((r) => r.length === table.names.length), 'table of a line');
+    for (const [id, set] of [['brackets', {}], ['rotations', {}], ['rotations', { rotation: { kind: 'two', angle: 50, angle2: 70, theta2: 20, phi2: 10 } }]]) {
+      const [x, y] = made({ ...example(id).scene, ...set, path: { ...example(id).scene.path, position: 1 } }), { names, rows } = pathTable(x, y), from = names.indexOf('e1_x');
+      ok(from > 0 && rows.every((r) => r.length === names.length && r.every(Number.isFinite)), `table of ${id}`);
+      near(distance(rows.at(-1).slice(from, from + 3), x.frame(y)[0]), 0, 1e-8, `table of ${id}: the frame at the end`);
+    }
     const lines = objFile(m.mesh).split('\n'), count = (mark) => lines.filter((l) => l.startsWith(`${mark} `)).length;
     ok(count('v') === m.mesh.positions.length / 3 && count('f') === m.mesh.triangles.length / 3, 'OBJ of a surface');
     [m, s] = made(example('knots').scene);

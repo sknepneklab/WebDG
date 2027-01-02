@@ -1,17 +1,19 @@
 // The graphs of the page, and the small pictures that can take their place.
 
-import { mix, nearest, principal } from '../math/vec.js';
+import { LOOPS, bracketOf } from '../math/moves.js';
+import { inBall, pathInBall } from '../math/rotation.js';
+import { mix, nearest, principal, scale } from '../math/vec.js';
 import { Surface } from '../math/surface.js';
 import { angleOf } from '../math/paths.js';
-import { isCurve, isSplit } from '../scene.js';
-import { h } from './dom.js';
+import { isCurve, isGiven, isSplit } from '../scene.js';
+import { format, h } from './dom.js';
 import { LineGraph } from './graph.js';
-import { BundleSketch, FlatSketch, SphereSketch } from './sketches.js';
+import { BallSketch, BundleSketch, FlatSketch, SphereSketch } from './sketches.js';
 
 const DEGREE = Math.PI / 180;
 
-/** The names of the lines, for a graph that has several. */
-export const graphKey = (spec) => spec.key && h('div', { class: 'graph__key' }, ...spec.key.map((name) => h('span', {}, h('i'), h('span', { html: name }))));
+/** The names of the lines, for a graph that has several. Without looks, the lines have the first colours and the third one is dashed. */
+export const graphKey = (spec) => spec.key && h('div', { class: 'graph__key' }, ...spec.key.map((name, k) => h('span', {}, h('i', spec.looks ? { style: `border-top: 2px ${spec.looks[k][1]} var(--chart-${spec.looks[k][0] + 1})` } : {}), h('span', { html: name }))));
 export const graphNote = (spec) => spec.note && h('p', { class: 'graph__note', html: spec.note });
 
 const axes = (yLabel, more = {}) => ({ xLabel: 'length s along the line', xName: '= s', yLabel, yName: yLabel, ...more });
@@ -47,7 +49,7 @@ export const GRAPHS = {
     fill: (graph, app) => { const r = some(app.model.path.rates);  lines(graph, app, r.map((p) => p.s), [['κg', r.map((p) => p.geodesic)], ['κn', r.map((p) => p.normal)], ['τg', r.map((p) => p.torsion), true]]); },
   },
   angles: {
-    label: 'Angles of the vector', on: 'surface', line: true, key: ['to the line', 'to the basis vector <b>r</b><sub>u</sub>'], note: 'The angle to a geodesic never changes. The angle to the lines of the coordinates does, because those turn.',
+    label: 'Angles of the vector', on: 'surface', line: true, when: (scene) => !isGiven(scene), key: ['to the line', 'to the basis vector <b>r</b><sub>u</sub>'], note: 'The angle to a geodesic never changes. The angle to the lines of the coordinates does, because those turn.',
     make: () => new LineGraph('Angles of the vector that is carried along', axes('angle (°)')),
     fill: (graph, app) => {
       const { model, scene } = app, p = some(model.path.samples, 300), a = scene.transport.angle, to = [];
@@ -104,6 +106,31 @@ export const GRAPHS = {
         vertical: { both: [corner, [ahead, angle + lift.rate(s) * (ahead - s)]], vertical: [[s, angle], [s, piece.angle[1]]], horizontal: null }[part]?.map(height),
         back: c && !c.reversed ? height([path.length, -c.angle])[1] : null,
       });
+    },
+  },
+  left: {
+    label: 'What is left over, divided by the size', on: 'surface', line: true, when: (scene) => scene.path.kind === 'bracket', key: ['shift along <b>e</b><sub>1</sub>', 'shift along <b>e</b><sub>2</sub>', 'turn'], looks: [[1, 'solid'], [1, 'dashed'], [3, 'solid']],
+    note: 'Each point belongs to a loop with moves of the length <i>t</i>; a turn <i>V</i> gets smaller in step. What the loop leaves over is divided by the sizes of its two moves. At the left end, for very small loops, this is the <b>bracket</b>. The upright line marks the loop in the picture.',
+    make: () => new LineGraph('What a loop of moves leaves over, divided by its size', { xLabel: 'length t of the moves', xName: '= t', yLabel: 'left over / size', yName: '', wait: 'The moves do not fit on the surface' }),
+    fill: (graph, { model, scene }) => {
+      const { surface, q, T, size } = model, { moves, side, swing } = scene.path, K = surface.at(...q).K, ratio = (swing * DEGREE) / side, most = Math.max(1.05 * side, 0.75 * size), key = [model.number, moves, moves === 'h1h2' ? 0 : ratio.toPrecision(6), most.toPrecision(6), ...q, ...T].join();
+      if (graph.known !== key) {
+        const x = Array.from({ length: 41 }, (_, k) => (k ? (k / 40) * most : 1e-3 * size));
+        Object.assign(graph, { known: key, loops: { x, rest: x.map((t) => (ratio * t <= Math.PI && bracketOf(surface, q, T, moves, t, ratio * t)) || [NaN, NaN, NaN]) } });
+      }
+      const limit = LOOPS[moves].limit(K).find((x) => Math.abs(x) * size ** 2 > 1e-6) ?? 0;
+      graph.set(['along e₁', 'along e₂', 'turn'].map((label, i) => ({ x: graph.loops.x, y: graph.loops.rest.map((v) => v[i]), label, tone: i < 2 ? 1 : 3, dashed: i === 1 })), { marks: [{ x: side, name: '' }], least: 1, reference: moves === 'h1h2' ? { value: limit, name: `K = ${format(limit)}`, right: true } : undefined });
+    },
+  },
+  ball: {
+    label: 'All rotations, as a ball', on: 'surface', when: (scene) => scene.path.kind === 'rotation',
+    note: 'Each point of the ball is a rotation. Its direction from the middle is the axis, and its distance the angle. The thick line is the way through the group. Opposite points of the surface are the same rotation: where the way leaves through one ring, it comes in through the other.',
+    make: () => new BallSketch('The group of rotations as a ball', 'Only a sphere can turn'),
+    fill: (graph, { model, scene, viewer }) => {
+      const { turning, other, state } = model;
+      if (!turning) return graph.set(null);
+      if (graph.motion !== turning.motion) Object.assign(graph, { motion: turning.motion, way: pathInBall(turning.motion).points, second: other && pathInBall(other.motion).points });
+      graph.set({ points: graph.way, t: scene.path.position, here: scale(inBall(state.g), 1 / Math.PI), other: graph.second, camera: viewer.camera });
     },
   },
   frenet: {
